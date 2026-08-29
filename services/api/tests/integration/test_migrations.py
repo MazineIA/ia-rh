@@ -8,4 +8,4 @@ async def test_migration_is_at_head(engine: AsyncEngine) -> None:
     async with engine.connect() as connection:
         revision = await connection.scalar(text("SELECT version_num FROM alembic_version"))
 
-    assert revision == "20260828_0001"
+    assert revision == "20260829_0002"

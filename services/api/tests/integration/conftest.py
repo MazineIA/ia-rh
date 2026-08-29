@@ -53,7 +53,10 @@ async def engine(migrated_database: str) -> AsyncIterator[AsyncEngine]:
 async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
     async with engine.begin() as connection:
         await connection.execute(
-            text("TRUNCATE organization_members, users, organizations RESTART IDENTITY CASCADE")
+            text(
+                "TRUNCATE audit_events, organization_members, users, organizations "
+                "RESTART IDENTITY CASCADE"
+            )
         )
 
     factory = async_sessionmaker(engine, expire_on_commit=False)

@@ -4,7 +4,9 @@ Plataforma B2B de entrevistas estruturadas por voz com IA, avaliação baseada e
 
 ## Estado atual
 
-As fases **1A — workspace reproduzível** e **1B — persistência e domínio organizacional** estão concluídas. A documentação da Fase 0 está em `docs/`.
+As fases **1A — workspace reproduzível**, **1B — persistência e domínio
+organizacional** e **1C — identidade, autorização e auditoria** estão concluídas.
+A documentação da Fase 0 está em `docs/`.
 
 ## Requisitos
 
@@ -83,6 +85,15 @@ Pop-Location
 
 Os valores do `compose.yaml` são exclusivos para desenvolvimento local.
 Os testes de integração recusam qualquer banco cujo nome não termine em `_test`.
+
+## Identidade e isolamento
+
+- Rotas privadas derivam a organização da identidade autenticada.
+- O provedor fake usa os cabeçalhos `x-fake-auth-subject` e
+  `x-fake-organization-id` somente em desenvolvimento/testes.
+- Fora desses ambientes, o provedor fake é recusado na inicialização.
+- A role `ia_rh_app` opera com RLS e contexto de tenant transacional.
+- A interface OIDC está definida; a integração com um IdP depende da escolha externa.
 
 ## Documentação essencial
 

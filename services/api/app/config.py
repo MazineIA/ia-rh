@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     database_url: PostgresDsn = PostgresDsn(
         "postgresql+psycopg://ia_rh:ia_rh_dev@localhost:5432/ia_rh"
     )
+    authentication_provider: str = "fake"
 
 
 @lru_cache

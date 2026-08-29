@@ -103,6 +103,8 @@ Redis e um sistema de jobs serão introduzidos quando houver processamento assí
 
 ### Fase 1C — identidade, autorização e auditoria
 
+**Status:** concluída em 2026-08-29
+
 - Criar interface OIDC e identidade fake somente para desenvolvimento/testes.
 - Implementar papéis Owner, Recruiter e Reviewer.
 - Aplicar RLS nas tabelas do tenant.
@@ -110,6 +112,11 @@ Redis e um sistema de jobs serão introduzidos quando houver processamento assí
 - Testar tentativas de acesso cruzado pela API e pelo banco.
 
 **Aceite:** nenhum endpoint ou consulta permite acesso entre tenants e os testes negativos comprovam isso.
+
+**Resultado:** interface OIDC e identidade fake limitada a desenvolvimento/testes,
+papéis Owner/Recruiter/Reviewer, role PostgreSQL sem `BYPASSRLS`, RLS forçada com
+tenant transacional, eventos mínimos de auditoria e testes negativos de ausência de
+contexto, leitura, escrita e reutilização de conexão.
 
 ## 6. Bloqueadores para dados reais
 
