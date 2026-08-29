@@ -1,0 +1,26 @@
+from functools import lru_cache
+
+from pydantic import PostgresDsn
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Environment-backed application settings."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="IA_RH_",
+        env_file=".env",
+        extra="ignore",
+    )
+
+    app_name: str = "IA-RH API"
+    environment: str = "development"
+    version: str = "0.1.0"
+    database_url: PostgresDsn = PostgresDsn(
+        "postgresql+psycopg://ia_rh:ia_rh_dev@localhost:5432/ia_rh"
+    )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

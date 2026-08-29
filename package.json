@@ -1,0 +1,16 @@
+{
+  "name": "ia-rh",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev:web": "corepack pnpm@11.24.0 --filter @ia-rh/web dev",
+    "lint": "corepack pnpm@11.24.0 --filter @ia-rh/web lint",
+    "typecheck": "corepack pnpm@11.24.0 --filter @ia-rh/web typecheck",
+    "test": "corepack pnpm@11.24.0 --filter @ia-rh/web test",
+    "build": "corepack pnpm@11.24.0 --filter @ia-rh/web build"
+  }
+}

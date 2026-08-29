@@ -1,0 +1,92 @@
+# IA-RH
+
+Plataforma B2B de entrevistas estruturadas por voz com IA, avaliação baseada em evidências e decisão final humana.
+
+## Estado atual
+
+As fases **1A — workspace reproduzível** e **1B — persistência e domínio organizacional** estão concluídas. A documentação da Fase 0 está em `docs/`.
+
+## Requisitos
+
+- Node.js 24.x
+- Corepack
+- Python 3.14.x
+- uv
+- Git
+- Docker Desktop
+
+## Estrutura
+
+```text
+apps/web/          Next.js e TypeScript
+services/api/      FastAPI e Python
+services/          serviços futuros com limites próprios
+packages/          contratos e especificações compartilhadas
+docs/              planejamento, produto e ADRs
+infra/             infraestrutura local e remota
+tests/             testes entre componentes
+```
+
+## Instalação
+
+Ative o gerenciador declarado no `package.json` e instale as dependências web:
+
+```powershell
+corepack enable
+pnpm install --frozen-lockfile
+```
+
+Instale as dependências Python:
+
+```powershell
+Push-Location services/api
+uv sync --locked
+Pop-Location
+```
+
+## Desenvolvimento
+
+```powershell
+docker compose up -d postgres
+pnpm dev:web
+Push-Location services/api
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload
+Pop-Location
+```
+
+A web usa `http://localhost:3000`. A API usa `http://localhost:8000`.
+
+## Verificação
+
+```powershell
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+Push-Location services/api
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy app tests
+uv run pytest
+Pop-Location
+```
+
+Os testes PostgreSQL exigem o serviço local ativo:
+
+```powershell
+$env:IA_RH_TEST_DATABASE_URL = "postgresql+psycopg://ia_rh:ia_rh_dev@localhost:5432/ia_rh_test"
+Push-Location services/api
+uv run pytest tests/integration
+Pop-Location
+```
+
+Os valores do `compose.yaml` são exclusivos para desenvolvimento local.
+Os testes de integração recusam qualquer banco cujo nome não termine em `_test`.
+
+## Documentação essencial
+
+- `docs/planning/PHASE_0_PLAN.md`
+- `docs/planning/VOICE_SPIKE_PLAN.md`
+- `docs/product/PILOT_SCOPE.md`
+- `docs/adr/`
