@@ -3,7 +3,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import AuthenticatedIdentity, build_identity_provider
@@ -11,6 +11,10 @@ from app.authorization import ActorContext, authorize_identity
 from app.config import Settings, get_settings
 from app.db.session import create_engine, create_session_factory, session_scope
 from app.domain.organizations import MembershipRole
+from app.domain.vacancies import RubricStatus, VacancyStatus
+from app.repositories.audit import AuditRepository
+from app.repositories.vacancies import RubricRepository, VacancyRepository
+from app.services.vacancies import VacancyService
 
 
 class HealthResponse(BaseModel):
@@ -27,6 +31,38 @@ class CurrentActorResponse(BaseModel):
     user_id: UUID
     organization_id: UUID
     role: MembershipRole
+
+
+class VacancyCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(min_length=1, max_length=20_000)
+    language: str = Field(pattern=r"^[a-zA-Z]{2}(-[a-zA-Z]{2})?$")
+
+
+class VacancyResponse(BaseModel):
+    id: UUID
+    title: str
+    language: str
+    status: VacancyStatus
+
+
+class CompetencyCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    weight: int = Field(ge=1, le=100)
+    question: str = Field(min_length=1, max_length=2_000)
+    expected_evidence: list[str] = Field(min_length=1, max_length=10)
+    anchors: dict[str, str]
+
+
+class RubricCreate(BaseModel):
+    competencies: list[CompetencyCreate] = Field(min_length=1, max_length=5)
+
+
+class RubricResponse(BaseModel):
+    id: UUID
+    vacancy_id: UUID
+    version: int
+    status: RubricStatus
 
 
 app = FastAPI(
@@ -109,4 +145,74 @@ async def me(actor: Annotated[ActorContext, Depends(current_actor)]) -> CurrentA
         user_id=actor.user_id,
         organization_id=actor.organization_id,
         role=actor.role,
+    )
+
+
+def vacancy_service(session: AsyncSession, actor: ActorContext) -> VacancyService:
+    organization_id = actor.organization_id
+    return VacancyService(
+        VacancyRepository(session, organization_id),
+        RubricRepository(session, organization_id),
+        AuditRepository(session, organization_id),
+        actor,
+    )
+
+
+@app.post("/v1/vacancies", response_model=VacancyResponse, status_code=201, tags=["vacancies"])
+async def create_vacancy(
+    payload: VacancyCreate,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+) -> VacancyResponse:
+    created = await vacancy_service(session, actor).create_vacancy(
+        title=payload.title,
+        description=payload.description,
+        language=payload.language,
+    )
+    return VacancyResponse(
+        id=created.id, title=created.title, language=created.language, status=created.status
+    )
+
+
+@app.post(
+    "/v1/vacancies/{vacancy_id}/rubrics",
+    response_model=RubricResponse,
+    status_code=201,
+    tags=["vacancies"],
+)
+async def create_rubric(
+    vacancy_id: UUID,
+    payload: RubricCreate,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+) -> RubricResponse:
+    rubric = await vacancy_service(session, actor).create_rubric(
+        vacancy_id=vacancy_id,
+        competencies=[item.model_dump() for item in payload.competencies],
+    )
+    return RubricResponse(
+        id=rubric.id,
+        vacancy_id=rubric.vacancy_id,
+        version=rubric.version,
+        status=rubric.status,
+    )
+
+
+@app.post(
+    "/v1/vacancies/{vacancy_id}/rubrics/{rubric_id}/publish",
+    response_model=RubricResponse,
+    tags=["vacancies"],
+)
+async def publish_rubric(
+    vacancy_id: UUID,
+    rubric_id: UUID,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+) -> RubricResponse:
+    rubric = await vacancy_service(session, actor).publish_rubric(rubric_id, vacancy_id)
+    return RubricResponse(
+        id=rubric.id,
+        vacancy_id=rubric.vacancy_id,
+        version=rubric.version,
+        status=rubric.status,
     )

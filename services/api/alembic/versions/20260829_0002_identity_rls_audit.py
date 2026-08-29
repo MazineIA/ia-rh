@@ -87,6 +87,5 @@ def downgrade() -> None:
         op.execute(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")
     op.drop_index("ix_audit_events_organization_id_created_at", table_name="audit_events")
     op.drop_table("audit_events")
-    op.execute("REVOKE ia_rh_app FROM CURRENT_USER")
-    op.execute("DROP OWNED BY ia_rh_app")
-    op.execute("DROP ROLE IF EXISTS ia_rh_app")
+    # PostgreSQL roles are cluster-wide and may be in use by another database.
+    # Downgrade removes this database's objects but intentionally preserves the role.

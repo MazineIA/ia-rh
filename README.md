@@ -8,6 +8,10 @@ As fases **1A — workspace reproduzível**, **1B — persistência e domínio
 organizacional** e **1C — identidade, autorização e auditoria** estão concluídas.
 A documentação da Fase 0 está em `docs/`.
 
+A **Fase 2 está em andamento**. A primeira fatia vertical — cadastro manual de
+vaga e rubrica fixa/versionada — está implementada. Candidatos, documentos,
+perfis, aplicações e convites permanecem pendentes.
+
 ## Requisitos
 
 - Node.js 24.x
