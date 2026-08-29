@@ -54,7 +54,8 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
     async with engine.begin() as connection:
         await connection.execute(
             text(
-                "TRUNCATE competencies, rubric_versions, vacancies, audit_events, "
+                "TRUNCATE applications, candidates, competencies, rubric_versions, "
+                "vacancies, audit_events, "
                 "organization_members, users, organizations "
                 "RESTART IDENTITY CASCADE"
             )

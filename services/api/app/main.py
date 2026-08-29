@@ -10,10 +10,13 @@ from app.auth import AuthenticatedIdentity, build_identity_provider
 from app.authorization import ActorContext, authorize_identity
 from app.config import Settings, get_settings
 from app.db.session import create_engine, create_session_factory, session_scope
+from app.domain.candidates import ApplicationStatus, CandidateStatus
 from app.domain.organizations import MembershipRole
 from app.domain.vacancies import RubricStatus, VacancyStatus
 from app.repositories.audit import AuditRepository
+from app.repositories.candidates import ApplicationRepository, CandidateRepository
 from app.repositories.vacancies import RubricRepository, VacancyRepository
+from app.services.candidates import CandidateApplicationService
 from app.services.vacancies import VacancyService
 
 
@@ -63,6 +66,34 @@ class RubricResponse(BaseModel):
     vacancy_id: UUID
     version: int
     status: RubricStatus
+
+
+class CandidateCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    phone: str | None = Field(default=None, max_length=40)
+    external_ref: str | None = Field(default=None, max_length=120)
+
+
+class CandidateResponse(BaseModel):
+    id: UUID
+    name: str
+    email: str
+    status: CandidateStatus
+
+
+class ApplicationCreate(BaseModel):
+    candidate_id: UUID
+    vacancy_id: UUID
+    rubric_version_id: UUID
+
+
+class ApplicationResponse(BaseModel):
+    id: UUID
+    candidate_id: UUID
+    vacancy_id: UUID
+    rubric_version_id: UUID
+    status: ApplicationStatus
 
 
 app = FastAPI(
@@ -158,6 +189,20 @@ def vacancy_service(session: AsyncSession, actor: ActorContext) -> VacancyServic
     )
 
 
+def candidate_application_service(
+    session: AsyncSession, actor: ActorContext
+) -> CandidateApplicationService:
+    organization_id = actor.organization_id
+    return CandidateApplicationService(
+        CandidateRepository(session, organization_id),
+        ApplicationRepository(session, organization_id),
+        VacancyRepository(session, organization_id),
+        RubricRepository(session, organization_id),
+        AuditRepository(session, organization_id),
+        actor,
+    )
+
+
 @app.post("/v1/vacancies", response_model=VacancyResponse, status_code=201, tags=["vacancies"])
 async def create_vacancy(
     payload: VacancyCreate,
@@ -215,4 +260,49 @@ async def publish_rubric(
         vacancy_id=rubric.vacancy_id,
         version=rubric.version,
         status=rubric.status,
+    )
+
+
+@app.post("/v1/candidates", response_model=CandidateResponse, status_code=201, tags=["candidates"])
+async def create_candidate(
+    payload: CandidateCreate,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+) -> CandidateResponse:
+    candidate = await candidate_application_service(session, actor).create_candidate(
+        name=payload.name,
+        email=payload.email,
+        phone=payload.phone,
+        external_ref=payload.external_ref,
+    )
+    return CandidateResponse(
+        id=candidate.id,
+        name=candidate.name,
+        email=candidate.email,
+        status=candidate.status,
+    )
+
+
+@app.post(
+    "/v1/applications",
+    response_model=ApplicationResponse,
+    status_code=201,
+    tags=["applications"],
+)
+async def create_application(
+    payload: ApplicationCreate,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+) -> ApplicationResponse:
+    application = await candidate_application_service(session, actor).create_application(
+        candidate_id=payload.candidate_id,
+        vacancy_id=payload.vacancy_id,
+        rubric_version_id=payload.rubric_version_id,
+    )
+    return ApplicationResponse(
+        id=application.id,
+        candidate_id=application.candidate_id,
+        vacancy_id=application.vacancy_id,
+        rubric_version_id=application.rubric_version_id,
+        status=application.status,
     )

@@ -58,6 +58,7 @@ class RubricVersion(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "id"),
         UniqueConstraint("organization_id", "vacancy_id", "version"),
+        UniqueConstraint("organization_id", "vacancy_id", "id"),
         ForeignKeyConstraint(
             ["organization_id", "vacancy_id"],
             ["vacancies.organization_id", "vacancies.id"],

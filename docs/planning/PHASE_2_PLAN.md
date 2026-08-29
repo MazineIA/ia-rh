@@ -17,9 +17,19 @@
 
 ## Próximas fatias
 
-- 2B: candidatos e aplicações;
+- 2B: candidatos e aplicações — **concluída em 2026-08-29**;
 - 2C: documentos, validação e armazenamento por URL assinada;
 - 2D: extração e revisão de perfil;
 - 2E: convites opacos, expiração e tentativas.
 
 LiveKit, entrevista e avaliação continuam fora da Fase 2.
+
+## Fatia 2B — candidatos e aplicações
+
+- cadastro manual com dados mínimos;
+- aplicação vinculada a candidato, vaga e rubrica publicada;
+- versão da rubrica fixada na criação;
+- uma aplicação ativa por candidato e vaga;
+- máquina de estados centralizada, sem saltos inválidos;
+- `ADVANCED` e `REJECTED` reservados para decisão humana em etapa própria;
+- RLS, integridade composta e auditoria.
