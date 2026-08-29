@@ -20,6 +20,9 @@ class Settings(BaseSettings):
         "postgresql+psycopg://ia_rh:ia_rh_dev@localhost:5432/ia_rh"
     )
     authentication_provider: str = "fake"
+    storage_provider: str = "fake"
+    antivirus_provider: str = "fake"
+    candidate_document_max_bytes: int = 10 * 1024 * 1024
 
 
 @lru_cache

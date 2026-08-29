@@ -24,6 +24,13 @@ class ApplicationStatus(StrEnum):
     WITHDRAWN = "withdrawn"
 
 
+class CandidateDocumentStatus(StrEnum):
+    PENDING_UPLOAD = "pending_upload"
+    PROCESSING = "processing"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
 class Candidate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "candidates"
     __table_args__ = (
@@ -84,6 +91,39 @@ class Application(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
         default=ApplicationStatus.DRAFT,
     )
+
+
+class CandidateDocument(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "candidate_documents"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
+        UniqueConstraint("organization_id", "object_key"),
+        ForeignKeyConstraint(
+            ["organization_id", "candidate_id"],
+            ["candidates.organization_id", "candidates.id"],
+            ondelete="CASCADE",
+        ),
+        Index(
+            "ix_candidate_documents_organization_id_candidate_id",
+            "organization_id",
+            "candidate_id",
+        ),
+    )
+
+    organization_id: Mapped[UUID] = mapped_column(nullable=False)
+    candidate_id: Mapped[UUID] = mapped_column(nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    object_key: Mapped[str] = mapped_column(String(500), nullable=False)
+    declared_mime: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[CandidateDocumentStatus] = mapped_column(
+        Enum(CandidateDocumentStatus, name="candidate_document_status", native_enum=False),
+        nullable=False,
+        default=CandidateDocumentStatus.PENDING_UPLOAD,
+    )
+    size_bytes: Mapped[int | None] = mapped_column(nullable=True)
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    detected_mime: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
 
 ALLOWED_APPLICATION_TRANSITIONS: dict[ApplicationStatus, frozenset[ApplicationStatus]] = {

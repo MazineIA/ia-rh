@@ -10,13 +10,16 @@ from app.auth import AuthenticatedIdentity, build_identity_provider
 from app.authorization import ActorContext, authorize_identity
 from app.config import Settings, get_settings
 from app.db.session import create_engine, create_session_factory, session_scope
-from app.domain.candidates import ApplicationStatus, CandidateStatus
+from app.documents import build_antivirus, build_storage
+from app.domain.candidates import ApplicationStatus, CandidateDocumentStatus, CandidateStatus
 from app.domain.organizations import MembershipRole
 from app.domain.vacancies import RubricStatus, VacancyStatus
 from app.repositories.audit import AuditRepository
 from app.repositories.candidates import ApplicationRepository, CandidateRepository
+from app.repositories.documents import CandidateDocumentRepository
 from app.repositories.vacancies import RubricRepository, VacancyRepository
 from app.services.candidates import CandidateApplicationService
+from app.services.documents import CandidateDocumentService
 from app.services.vacancies import VacancyService
 
 
@@ -94,6 +97,29 @@ class ApplicationResponse(BaseModel):
     vacancy_id: UUID
     rubric_version_id: UUID
     status: ApplicationStatus
+
+
+class DocumentUploadRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    declared_mime: str = Field(min_length=1, max_length=100)
+    size_bytes: int = Field(gt=0)
+
+
+class DocumentUploadResponse(BaseModel):
+    document_id: UUID
+    upload_url: str
+    expires_in_seconds: int
+
+
+class CandidateDocumentResponse(BaseModel):
+    id: UUID
+    candidate_id: UUID
+    filename: str
+    status: CandidateDocumentStatus
+    size_bytes: int | None
+    sha256: str | None
+    detected_mime: str | None
+    rejection_reason: str | None
 
 
 app = FastAPI(
@@ -203,6 +229,21 @@ def candidate_application_service(
     )
 
 
+def candidate_document_service(
+    session: AsyncSession, actor: ActorContext, settings: Settings
+) -> CandidateDocumentService:
+    organization_id = actor.organization_id
+    return CandidateDocumentService(
+        CandidateDocumentRepository(session, organization_id),
+        CandidateRepository(session, organization_id),
+        AuditRepository(session, organization_id),
+        build_storage(settings),
+        build_antivirus(settings),
+        actor,
+        settings.candidate_document_max_bytes,
+    )
+
+
 @app.post("/v1/vacancies", response_model=VacancyResponse, status_code=201, tags=["vacancies"])
 async def create_vacancy(
     payload: VacancyCreate,
@@ -305,4 +346,57 @@ async def create_application(
         vacancy_id=application.vacancy_id,
         rubric_version_id=application.rubric_version_id,
         status=application.status,
+    )
+
+
+@app.post(
+    "/v1/candidates/{candidate_id}/documents/upload-url",
+    response_model=DocumentUploadResponse,
+    status_code=201,
+    tags=["candidate-documents"],
+)
+async def authorize_candidate_document_upload(
+    candidate_id: UUID,
+    payload: DocumentUploadRequest,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> DocumentUploadResponse:
+    authorization = await candidate_document_service(session, actor, settings).authorize_upload(
+        candidate_id=candidate_id,
+        filename=payload.filename,
+        declared_mime=payload.declared_mime,
+        size_bytes=payload.size_bytes,
+    )
+    return DocumentUploadResponse(
+        document_id=authorization.document.id,
+        upload_url=authorization.upload_url,
+        expires_in_seconds=authorization.expires_in_seconds,
+    )
+
+
+@app.post(
+    "/v1/candidates/{candidate_id}/documents/{document_id}/process",
+    response_model=CandidateDocumentResponse,
+    tags=["candidate-documents"],
+)
+async def process_candidate_document(
+    candidate_id: UUID,
+    document_id: UUID,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> CandidateDocumentResponse:
+    document = await candidate_document_service(session, actor, settings).process(
+        document_id, candidate_id
+    )
+    return CandidateDocumentResponse(
+        id=document.id,
+        candidate_id=document.candidate_id,
+        filename=document.filename,
+        status=document.status,
+        size_bytes=document.size_bytes,
+        sha256=document.sha256,
+        detected_mime=document.detected_mime,
+        rejection_reason=document.rejection_reason,
     )

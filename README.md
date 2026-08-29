@@ -8,8 +8,8 @@ As fases **1A — workspace reproduzível**, **1B — persistência e domínio
 organizacional** e **1C — identidade, autorização e auditoria** estão concluídas.
 A documentação da Fase 0 está em `docs/`.
 
-A **Fase 2 está em andamento**. As fatias de vaga/rubrica e de
-candidatos/aplicações estão implementadas. Documentos, perfis e convites
+A **Fase 2 está em andamento**. Vaga/rubrica, candidatos/aplicações e upload
+seguro de documentos estão implementados. Extração/revisão de perfis e convites
 permanecem pendentes.
 
 ## Requisitos
