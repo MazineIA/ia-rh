@@ -8,9 +8,8 @@ As fases **1A — workspace reproduzível**, **1B — persistência e domínio
 organizacional** e **1C — identidade, autorização e auditoria** estão concluídas.
 A documentação da Fase 0 está em `docs/`.
 
-A **Fase 2 está em andamento**. Vaga/rubrica, candidatos/aplicações e upload
-seguro de documentos estão implementados. Extração/revisão de perfis e convites
-permanecem pendentes.
+A **Fase 2 está concluída**. Vaga/rubrica, candidatos/aplicações, upload seguro,
+extração/revisão assíncrona de perfis e convites opacos estão implementados.
 
 ## Requisitos
 
@@ -58,6 +57,14 @@ pnpm dev:web
 Push-Location services/api
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
+Pop-Location
+```
+
+Em outro processo, execute o worker de extração de perfis:
+
+```powershell
+Push-Location services/api
+uv run python -m app.workers.profile_extraction
 Pop-Location
 ```
 

@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -11,15 +12,30 @@ from app.authorization import ActorContext, authorize_identity
 from app.config import Settings, get_settings
 from app.db.session import create_engine, create_session_factory, session_scope
 from app.documents import build_antivirus, build_storage
-from app.domain.candidates import ApplicationStatus, CandidateDocumentStatus, CandidateStatus
+from app.domain.candidates import (
+    ApplicationStatus,
+    CandidateDocumentStatus,
+    CandidateProfile,
+    CandidateProfileStatus,
+    CandidateStatus,
+    ProfileExtractionJob,
+    ProfileExtractionJobStatus,
+)
 from app.domain.organizations import MembershipRole
 from app.domain.vacancies import RubricStatus, VacancyStatus
+from app.profiles import CandidateProfileData
 from app.repositories.audit import AuditRepository
 from app.repositories.candidates import ApplicationRepository, CandidateRepository
 from app.repositories.documents import CandidateDocumentRepository
+from app.repositories.invitations import InvitationRepository
+from app.repositories.profile_jobs import ProfileExtractionJobRepository
+from app.repositories.profiles import CandidateProfileRepository
 from app.repositories.vacancies import RubricRepository, VacancyRepository
 from app.services.candidates import CandidateApplicationService
 from app.services.documents import CandidateDocumentService
+from app.services.invitations import InvitationService, PublicInvitationService
+from app.services.profile_jobs import ProfileExtractionJobService
+from app.services.profiles import CandidateProfileService
 from app.services.vacancies import VacancyService
 
 
@@ -99,6 +115,24 @@ class ApplicationResponse(BaseModel):
     status: ApplicationStatus
 
 
+class InvitationCreate(BaseModel):
+    expires_in_hours: int = Field(default=72, ge=1, le=720)
+    max_attempts: int = Field(default=2, ge=1, le=5)
+
+
+class InvitationResponse(BaseModel):
+    id: UUID
+    token: str
+    expires_at: datetime
+    max_attempts: int
+
+
+class PublicInvitationConfig(BaseModel):
+    valid: bool
+    expires_at: datetime
+    attempts_remaining: int
+
+
 class DocumentUploadRequest(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
     declared_mime: str = Field(min_length=1, max_length=100)
@@ -120,6 +154,35 @@ class CandidateDocumentResponse(BaseModel):
     sha256: str | None
     detected_mime: str | None
     rejection_reason: str | None
+
+
+class ProfileExtractRequest(BaseModel):
+    language: str = Field(pattern=r"^(pt-BR|en-US)$")
+
+
+class CandidateProfileResponse(BaseModel):
+    id: UUID
+    candidate_id: UUID
+    document_id: UUID
+    version: int
+    schema_version: str
+    extractor_version: str
+    language: str
+    profile: dict[str, object]
+    confidence: float
+    status: CandidateProfileStatus
+
+
+class ProfileExtractionJobResponse(BaseModel):
+    id: UUID
+    candidate_id: UUID
+    document_id: UUID
+    language: str
+    status: ProfileExtractionJobStatus
+    attempts: int
+    max_attempts: int
+    profile_id: UUID | None
+    error_code: str | None
 
 
 app = FastAPI(
@@ -189,6 +252,18 @@ async def tenant_session(
         await engine.dispose()
 
 
+async def public_session(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AsyncIterator[AsyncSession]:
+    engine = create_engine(settings)
+    try:
+        factory = create_session_factory(engine)
+        async with session_scope(factory) as session:
+            yield session
+    finally:
+        await engine.dispose()
+
+
 async def current_actor(
     identity: Annotated[AuthenticatedIdentity, Depends(authenticated_identity)],
     session: Annotated[AsyncSession, Depends(tenant_session)],
@@ -229,6 +304,16 @@ def candidate_application_service(
     )
 
 
+def invitation_service(session: AsyncSession, actor: ActorContext) -> InvitationService:
+    organization_id = actor.organization_id
+    return InvitationService(
+        InvitationRepository(session, organization_id),
+        ApplicationRepository(session, organization_id),
+        AuditRepository(session, organization_id),
+        actor,
+    )
+
+
 def candidate_document_service(
     session: AsyncSession, actor: ActorContext, settings: Settings
 ) -> CandidateDocumentService:
@@ -241,6 +326,30 @@ def candidate_document_service(
         build_antivirus(settings),
         actor,
         settings.candidate_document_max_bytes,
+    )
+
+
+def candidate_profile_service(
+    session: AsyncSession, actor: ActorContext, settings: Settings
+) -> CandidateProfileService:
+    organization_id = actor.organization_id
+    return CandidateProfileService(
+        CandidateProfileRepository(session, organization_id),
+        CandidateDocumentRepository(session, organization_id),
+        AuditRepository(session, organization_id),
+        build_storage(settings),
+        actor,
+    )
+
+
+def profile_extraction_job_service(
+    session: AsyncSession, actor: ActorContext
+) -> ProfileExtractionJobService:
+    organization_id = actor.organization_id
+    return ProfileExtractionJobService(
+        ProfileExtractionJobRepository(session, organization_id),
+        CandidateDocumentRepository(session, organization_id),
+        actor,
     )
 
 
@@ -350,6 +459,48 @@ async def create_application(
 
 
 @app.post(
+    "/v1/applications/{application_id}/invitations",
+    response_model=InvitationResponse,
+    status_code=201,
+    tags=["invitations"],
+)
+async def issue_invitation(
+    application_id: UUID,
+    payload: InvitationCreate,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+) -> InvitationResponse:
+    issued = await invitation_service(session, actor).issue(
+        application_id=application_id,
+        expires_in_hours=payload.expires_in_hours,
+        max_attempts=payload.max_attempts,
+    )
+    return InvitationResponse(
+        id=issued.invitation.id,
+        token=issued.token,
+        expires_at=issued.invitation.expires_at,
+        max_attempts=issued.invitation.max_attempts,
+    )
+
+
+@app.get(
+    "/v1/public/interviews/{invite_token}/config",
+    response_model=PublicInvitationConfig,
+    tags=["public-interviews"],
+)
+async def public_invitation_config(
+    invite_token: str,
+    session: Annotated[AsyncSession, Depends(public_session)],
+) -> PublicInvitationConfig:
+    invitation = await PublicInvitationService(InvitationRepository(session)).resolve(invite_token)
+    return PublicInvitationConfig(
+        valid=True,
+        expires_at=invitation.expires_at,
+        attempts_remaining=invitation.max_attempts - invitation.attempts,
+    )
+
+
+@app.post(
     "/v1/candidates/{candidate_id}/documents/upload-url",
     response_model=DocumentUploadResponse,
     status_code=201,
@@ -400,3 +551,104 @@ async def process_candidate_document(
         detected_mime=document.detected_mime,
         rejection_reason=document.rejection_reason,
     )
+
+
+def _profile_response(profile: CandidateProfile) -> CandidateProfileResponse:
+    return CandidateProfileResponse(
+        id=profile.id,
+        candidate_id=profile.candidate_id,
+        document_id=profile.document_id,
+        version=profile.version,
+        schema_version=profile.schema_version,
+        extractor_version=profile.extractor_version,
+        language=profile.language,
+        profile=profile.profile_json,
+        confidence=profile.confidence,
+        status=profile.status,
+    )
+
+
+def _job_response(job: ProfileExtractionJob) -> ProfileExtractionJobResponse:
+    return ProfileExtractionJobResponse(
+        id=job.id,
+        candidate_id=job.candidate_id,
+        document_id=job.document_id,
+        language=job.language,
+        status=job.status,
+        attempts=job.attempts,
+        max_attempts=job.max_attempts,
+        profile_id=job.profile_id,
+        error_code=job.error_code,
+    )
+
+
+@app.post(
+    "/v1/candidates/{candidate_id}/documents/{document_id}/profile-extraction-jobs",
+    response_model=ProfileExtractionJobResponse,
+    status_code=202,
+    tags=["candidate-profiles"],
+)
+async def enqueue_profile_extraction(
+    candidate_id: UUID,
+    document_id: UUID,
+    payload: ProfileExtractRequest,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+) -> ProfileExtractionJobResponse:
+    job = await profile_extraction_job_service(session, actor).enqueue(
+        candidate_id=candidate_id, document_id=document_id, language=payload.language
+    )
+    return _job_response(job)
+
+
+@app.get(
+    "/v1/profile-extraction-jobs/{job_id}",
+    response_model=ProfileExtractionJobResponse,
+    tags=["candidate-profiles"],
+)
+async def get_profile_extraction_job(
+    job_id: UUID,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+) -> ProfileExtractionJobResponse:
+    return _job_response(await profile_extraction_job_service(session, actor).get(job_id))
+
+
+@app.post(
+    "/v1/candidates/{candidate_id}/documents/{document_id}/extract-profile",
+    response_model=CandidateProfileResponse,
+    tags=["candidate-profiles"],
+)
+async def extract_candidate_profile(
+    candidate_id: UUID,
+    document_id: UUID,
+    payload: ProfileExtractRequest,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> CandidateProfileResponse:
+    profile = await candidate_profile_service(session, actor, settings).extract(
+        candidate_id=candidate_id, document_id=document_id, language=payload.language
+    )
+    return _profile_response(profile)
+
+
+@app.put(
+    "/v1/candidates/{candidate_id}/profiles/{profile_id}",
+    response_model=CandidateProfileResponse,
+    tags=["candidate-profiles"],
+)
+async def review_candidate_profile(
+    candidate_id: UUID,
+    profile_id: UUID,
+    payload: CandidateProfileData,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> CandidateProfileResponse:
+    profile = await candidate_profile_service(session, actor, settings).review(
+        candidate_id=candidate_id,
+        profile_id=profile_id,
+        payload=payload.model_dump(mode="json"),
+    )
+    return _profile_response(profile)

@@ -1,7 +1,9 @@
+from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import Enum, ForeignKeyConstraint, Index, String, UniqueConstraint
+from sqlalchemy import DateTime, Enum, Float, ForeignKeyConstraint, Index, String, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -29,6 +31,23 @@ class CandidateDocumentStatus(StrEnum):
     PROCESSING = "processing"
     ACCEPTED = "accepted"
     REJECTED = "rejected"
+
+
+class CandidateProfileStatus(StrEnum):
+    EXTRACTED = "extracted"
+    REVIEWED = "reviewed"
+
+
+class ProfileExtractionJobStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class InvitationStatus(StrEnum):
+    ACTIVE = "active"
+    REVOKED = "revoked"
 
 
 class Candidate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -124,6 +143,110 @@ class CandidateDocument(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     detected_mime: Mapped[str | None] = mapped_column(String(100), nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
+
+
+class CandidateProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "candidate_profiles"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
+        UniqueConstraint("organization_id", "candidate_id", "version"),
+        ForeignKeyConstraint(
+            ["organization_id", "candidate_id"],
+            ["candidates.organization_id", "candidates.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "document_id"],
+            ["candidate_documents.organization_id", "candidate_documents.id"],
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_candidate_profiles_organization_id_candidate_id",
+            "organization_id",
+            "candidate_id",
+        ),
+    )
+
+    organization_id: Mapped[UUID] = mapped_column(nullable=False)
+    candidate_id: Mapped[UUID] = mapped_column(nullable=False)
+    document_id: Mapped[UUID] = mapped_column(nullable=False)
+    version: Mapped[int] = mapped_column(nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    extractor_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    profile_json: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    status: Mapped[CandidateProfileStatus] = mapped_column(
+        Enum(CandidateProfileStatus, name="candidate_profile_status", native_enum=False),
+        nullable=False,
+        default=CandidateProfileStatus.EXTRACTED,
+    )
+
+
+class ProfileExtractionJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "profile_extraction_jobs"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
+        ForeignKeyConstraint(
+            ["organization_id", "candidate_id"],
+            ["candidates.organization_id", "candidates.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "document_id"],
+            ["candidate_documents.organization_id", "candidate_documents.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "profile_id"],
+            ["candidate_profiles.organization_id", "candidate_profiles.id"],
+            ondelete="SET NULL",
+        ),
+        ForeignKeyConstraint(["requested_by_user_id"], ["users.id"], ondelete="RESTRICT"),
+        Index("ix_profile_extraction_jobs_status_created_at", "status", "created_at"),
+    )
+
+    organization_id: Mapped[UUID] = mapped_column(nullable=False)
+    candidate_id: Mapped[UUID] = mapped_column(nullable=False)
+    document_id: Mapped[UUID] = mapped_column(nullable=False)
+    requested_by_user_id: Mapped[UUID] = mapped_column(nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    status: Mapped[ProfileExtractionJobStatus] = mapped_column(
+        Enum(ProfileExtractionJobStatus, name="profile_extraction_job_status", native_enum=False),
+        nullable=False,
+        default=ProfileExtractionJobStatus.QUEUED,
+    )
+    attempts: Mapped[int] = mapped_column(nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(nullable=False, default=3)
+    profile_id: Mapped[UUID | None] = mapped_column(nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Invitation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "invitations"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
+        UniqueConstraint("token_hash"),
+        ForeignKeyConstraint(
+            ["organization_id", "application_id"],
+            ["applications.organization_id", "applications.id"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_invitations_organization_id_application_id", "organization_id", "application_id"),
+    )
+
+    organization_id: Mapped[UUID] = mapped_column(nullable=False)
+    application_id: Mapped[UUID] = mapped_column(nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    max_attempts: Mapped[int] = mapped_column(nullable=False)
+    attempts: Mapped[int] = mapped_column(nullable=False, default=0)
+    status: Mapped[InvitationStatus] = mapped_column(
+        Enum(InvitationStatus, name="invitation_status", native_enum=False),
+        nullable=False,
+        default=InvitationStatus.ACTIVE,
+    )
 
 
 ALLOWED_APPLICATION_TRANSITIONS: dict[ApplicationStatus, frozenset[ApplicationStatus]] = {
