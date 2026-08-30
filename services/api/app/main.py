@@ -22,7 +22,12 @@ from app.domain.candidates import (
     ProfileExtractionJobStatus,
 )
 from app.domain.organizations import MembershipRole
-from app.domain.vacancies import RubricStatus, VacancyStatus
+from app.domain.vacancies import (
+    RubricStatus,
+    RubricSuggestionRun,
+    RubricSuggestionStatus,
+    VacancyStatus,
+)
 from app.profiles import CandidateProfileData
 from app.repositories.audit import AuditRepository
 from app.repositories.candidates import ApplicationRepository, CandidateRepository
@@ -30,12 +35,15 @@ from app.repositories.documents import CandidateDocumentRepository
 from app.repositories.invitations import InvitationRepository
 from app.repositories.profile_jobs import ProfileExtractionJobRepository
 from app.repositories.profiles import CandidateProfileRepository
+from app.repositories.rubric_suggestions import RubricSuggestionRepository
 from app.repositories.vacancies import RubricRepository, VacancyRepository
+from app.rubric_suggestions import build_rubric_suggestion_provider
 from app.services.candidates import CandidateApplicationService
 from app.services.documents import CandidateDocumentService
 from app.services.invitations import InvitationService, PublicInvitationService
 from app.services.profile_jobs import ProfileExtractionJobService
 from app.services.profiles import CandidateProfileService
+from app.services.rubric_suggestions import RubricSuggestionService
 from app.services.vacancies import VacancyService
 
 
@@ -85,6 +93,20 @@ class RubricResponse(BaseModel):
     vacancy_id: UUID
     version: int
     status: RubricStatus
+
+
+class RubricSuggestionResponse(BaseModel):
+    id: UUID
+    vacancy_id: UUID
+    status: RubricSuggestionStatus
+    attempts: int
+    schema_version: str
+    prompt_version: str
+    provider: str
+    model: str
+    suggestion: dict[str, object] | None
+    error_code: str | None
+    accepted_rubric_id: UUID | None
 
 
 class CandidateCreate(BaseModel):
@@ -290,6 +312,20 @@ def vacancy_service(session: AsyncSession, actor: ActorContext) -> VacancyServic
     )
 
 
+def rubric_suggestion_service(
+    session: AsyncSession, actor: ActorContext, settings: Settings
+) -> RubricSuggestionService:
+    organization_id = actor.organization_id
+    return RubricSuggestionService(
+        RubricSuggestionRepository(session, organization_id),
+        VacancyRepository(session, organization_id),
+        AuditRepository(session, organization_id),
+        vacancy_service(session, actor),
+        build_rubric_suggestion_provider(settings),
+        actor,
+    )
+
+
 def candidate_application_service(
     session: AsyncSession, actor: ActorContext
 ) -> CandidateApplicationService:
@@ -411,6 +447,53 @@ async def publish_rubric(
         version=rubric.version,
         status=rubric.status,
     )
+
+
+def _rubric_suggestion_response(run: RubricSuggestionRun) -> RubricSuggestionResponse:
+    return RubricSuggestionResponse(
+        id=run.id,
+        vacancy_id=run.vacancy_id,
+        status=run.status,
+        attempts=run.attempts,
+        schema_version=run.schema_version,
+        prompt_version=run.prompt_version,
+        provider=run.provider,
+        model=run.model,
+        suggestion=run.suggestion_json,
+        error_code=run.error_code,
+        accepted_rubric_id=run.accepted_rubric_id,
+    )
+
+
+@app.post(
+    "/v1/vacancies/{vacancy_id}/rubric-suggestions",
+    response_model=RubricSuggestionResponse,
+    status_code=201,
+    tags=["vacancies"],
+)
+async def generate_rubric_suggestion(
+    vacancy_id: UUID,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> RubricSuggestionResponse:
+    run = await rubric_suggestion_service(session, actor, settings).generate(vacancy_id)
+    return _rubric_suggestion_response(run)
+
+
+@app.post(
+    "/v1/rubric-suggestions/{run_id}/accept",
+    response_model=RubricSuggestionResponse,
+    tags=["vacancies"],
+)
+async def accept_rubric_suggestion(
+    run_id: UUID,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> RubricSuggestionResponse:
+    run, _ = await rubric_suggestion_service(session, actor, settings).accept(run_id)
+    return _rubric_suggestion_response(run)
 
 
 @app.post("/v1/candidates", response_model=CandidateResponse, status_code=201, tags=["candidates"])

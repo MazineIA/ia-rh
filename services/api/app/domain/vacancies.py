@@ -31,6 +31,12 @@ class RubricStatus(StrEnum):
     PUBLISHED = "published"
 
 
+class RubricSuggestionStatus(StrEnum):
+    READY = "ready"
+    MANUAL_REVIEW = "manual_review"
+    ACCEPTED = "accepted"
+
+
 class Vacancy(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "vacancies"
     __table_args__ = (
@@ -110,3 +116,38 @@ class Competency(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     anchors: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False)
 
     rubric_version: Mapped[RubricVersion] = relationship(back_populates="competencies")
+
+
+class RubricSuggestionRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "rubric_suggestion_runs"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
+        ForeignKeyConstraint(
+            ["organization_id", "vacancy_id"],
+            ["vacancies.organization_id", "vacancies.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "accepted_rubric_id"],
+            ["rubric_versions.organization_id", "rubric_versions.id"],
+            ondelete="SET NULL",
+        ),
+        Index(
+            "ix_rubric_suggestion_runs_organization_id_vacancy_id", "organization_id", "vacancy_id"
+        ),
+    )
+
+    organization_id: Mapped[UUID] = mapped_column(nullable=False)
+    vacancy_id: Mapped[UUID] = mapped_column(nullable=False)
+    status: Mapped[RubricSuggestionStatus] = mapped_column(
+        Enum(RubricSuggestionStatus, name="rubric_suggestion_status", native_enum=False),
+        nullable=False,
+    )
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(60), nullable=False)
+    provider: Mapped[str] = mapped_column(String(60), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    suggestion_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    accepted_rubric_id: Mapped[UUID | None] = mapped_column(nullable=True)

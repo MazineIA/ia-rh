@@ -30,7 +30,9 @@ class VacancyService:
     async def create_vacancy(self, *, title: str, description: str, language: str) -> Vacancy:
         self._require_editor()
         vacancy = await self._vacancies.add(
-            title=title.strip(), description=description.strip(), language=language.lower()
+            title=title.strip(),
+            description=description.strip(),
+            language=normalize_language(language),
         )
         await self._audit.record(
             actor_user_id=self._actor.user_id,
@@ -136,3 +138,19 @@ class VacancyService:
             target_id=rubric.id,
         )
         return rubric
+
+
+def normalize_language(language: str) -> str:
+    aliases = {
+        "pt": "pt-BR",
+        "pt-br": "pt-BR",
+        "en": "en-US",
+        "en-us": "en-US",
+    }
+    try:
+        return aliases[language.strip().casefold()]
+    except KeyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Supported vacancy languages are pt-BR and en-US",
+        ) from error

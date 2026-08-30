@@ -53,6 +53,66 @@ def _rubric_payload() -> dict[str, object]:
 
 
 @pytest.mark.anyio
+async def test_rubric_suggestion_requires_human_acceptance_and_retries_invalid_schema(
+    engine: AsyncEngine, migrated_database: str
+) -> None:
+    organization_id, subject = await _seed_actor(engine, role=MembershipRole.RECRUITER)
+    other_organization_id, other_subject = await _seed_actor(engine, role=MembershipRole.RECRUITER)
+    headers = _headers(organization_id, subject)
+    settings = Settings(environment="test", database_url=migrated_database)
+    app.dependency_overrides[get_settings] = lambda: settings
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            vacancy = await client.post(
+                "/v1/vacancies",
+                headers=headers,
+                json={"title": "Engineer", "description": "Synthetic role", "language": "en-US"},
+            )
+            vacancy_id = vacancy.json()["id"]
+            generated = await client.post(
+                f"/v1/vacancies/{vacancy_id}/rubric-suggestions", headers=headers
+            )
+            run_id = generated.json()["id"]
+            foreign_accept = await client.post(
+                f"/v1/rubric-suggestions/{run_id}/accept",
+                headers=_headers(other_organization_id, other_subject),
+            )
+            accepted = await client.post(f"/v1/rubric-suggestions/{run_id}/accept", headers=headers)
+            accepted_again = await client.post(
+                f"/v1/rubric-suggestions/{run_id}/accept", headers=headers
+            )
+
+            invalid_settings = Settings(
+                environment="test",
+                database_url=migrated_database,
+                rubric_suggestion_provider="fake_invalid",
+            )
+            app.dependency_overrides[get_settings] = lambda: invalid_settings
+            invalid = await client.post(
+                f"/v1/vacancies/{vacancy_id}/rubric-suggestions", headers=headers
+            )
+            manual_accept = await client.post(
+                f"/v1/rubric-suggestions/{invalid.json()['id']}/accept", headers=headers
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert generated.status_code == 201
+    assert generated.json()["status"] == "ready"
+    assert generated.json()["attempts"] == 1
+    assert foreign_accept.status_code == 404
+    assert accepted.json()["status"] == "accepted"
+    assert accepted.json()["accepted_rubric_id"] is not None
+    assert accepted_again.json()["accepted_rubric_id"] == accepted.json()["accepted_rubric_id"]
+    assert invalid.json()["status"] == "manual_review"
+    assert invalid.json()["attempts"] == 2
+    assert invalid.json()["suggestion"] is None
+    assert manual_accept.status_code == 409
+
+
+@pytest.mark.anyio
 async def test_editor_creates_and_publishes_immutable_rubric(
     engine: AsyncEngine, migrated_database: str
 ) -> None:
