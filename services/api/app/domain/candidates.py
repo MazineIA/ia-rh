@@ -2,7 +2,16 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import DateTime, Enum, Float, ForeignKeyConstraint, Index, String, UniqueConstraint
+from sqlalchemy import (
+    DateTime,
+    Enum,
+    Float,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -48,6 +57,11 @@ class ProfileExtractionJobStatus(StrEnum):
 class InvitationStatus(StrEnum):
     ACTIVE = "active"
     REVOKED = "revoked"
+
+
+class InterviewPlanStatus(StrEnum):
+    READY = "ready"
+    MANUAL_REVIEW = "manual_review"
 
 
 class Candidate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -247,6 +261,50 @@ class Invitation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
         default=InvitationStatus.ACTIVE,
     )
+
+
+class InterviewPlanRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "interview_plan_runs"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
+        UniqueConstraint("organization_id", "application_id", "version"),
+        ForeignKeyConstraint(
+            ["organization_id", "application_id"],
+            ["applications.organization_id", "applications.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "rubric_version_id"],
+            ["rubric_versions.organization_id", "rubric_versions.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "profile_id"],
+            ["candidate_profiles.organization_id", "candidate_profiles.id"],
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_interview_plan_runs_organization_application", "organization_id", "application_id"
+        ),
+    )
+
+    organization_id: Mapped[UUID] = mapped_column(nullable=False)
+    application_id: Mapped[UUID] = mapped_column(nullable=False)
+    rubric_version_id: Mapped[UUID] = mapped_column(nullable=False)
+    profile_id: Mapped[UUID] = mapped_column(nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[InterviewPlanStatus] = mapped_column(
+        Enum(InterviewPlanStatus, name="interview_plan_status", native_enum=False), nullable=False
+    )
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(60), nullable=False)
+    provider: Mapped[str] = mapped_column(String(60), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    plan_json: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 
 ALLOWED_APPLICATION_TRANSITIONS: dict[ApplicationStatus, frozenset[ApplicationStatus]] = {

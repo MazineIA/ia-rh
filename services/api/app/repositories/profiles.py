@@ -3,7 +3,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.candidates import CandidateProfile
+from app.domain.candidates import CandidateProfile, CandidateProfileStatus
 
 
 class CandidateProfileRepository:
@@ -60,6 +60,19 @@ class CandidateProfileRepository:
                 CandidateProfile.document_id == document_id,
                 CandidateProfile.extractor_version == "deterministic-1",
                 CandidateProfile.language == language,
+            )
+            .order_by(CandidateProfile.version.desc())
+            .limit(1)
+        )
+        return result.one_or_none()
+
+    async def get_latest_reviewed(self, candidate_id: UUID) -> CandidateProfile | None:
+        result = await self._session.scalars(
+            select(CandidateProfile)
+            .where(
+                CandidateProfile.organization_id == self._organization_id,
+                CandidateProfile.candidate_id == candidate_id,
+                CandidateProfile.status == CandidateProfileStatus.REVIEWED,
             )
             .order_by(CandidateProfile.version.desc())
             .limit(1)

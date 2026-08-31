@@ -18,6 +18,8 @@ from app.domain.candidates import (
     CandidateProfile,
     CandidateProfileStatus,
     CandidateStatus,
+    InterviewPlanRun,
+    InterviewPlanStatus,
     ProfileExtractionJob,
     ProfileExtractionJobStatus,
 )
@@ -28,10 +30,12 @@ from app.domain.vacancies import (
     RubricSuggestionStatus,
     VacancyStatus,
 )
+from app.interview_plans import build_interview_plan_provider
 from app.profiles import CandidateProfileData
 from app.repositories.audit import AuditRepository
 from app.repositories.candidates import ApplicationRepository, CandidateRepository
 from app.repositories.documents import CandidateDocumentRepository
+from app.repositories.interview_plans import InterviewPlanRepository
 from app.repositories.invitations import InvitationRepository
 from app.repositories.profile_jobs import ProfileExtractionJobRepository
 from app.repositories.profiles import CandidateProfileRepository
@@ -40,6 +44,7 @@ from app.repositories.vacancies import RubricRepository, VacancyRepository
 from app.rubric_suggestions import build_rubric_suggestion_provider
 from app.services.candidates import CandidateApplicationService
 from app.services.documents import CandidateDocumentService
+from app.services.interview_plans import InterviewPlanService
 from app.services.invitations import InvitationService, PublicInvitationService
 from app.services.profile_jobs import ProfileExtractionJobService
 from app.services.profiles import CandidateProfileService
@@ -204,6 +209,28 @@ class ProfileExtractionJobResponse(BaseModel):
     attempts: int
     max_attempts: int
     profile_id: UUID | None
+    error_code: str | None
+
+
+class InterviewPlanCreate(BaseModel):
+    duration_seconds: int = Field(default=900, ge=600, le=1_200)
+
+
+class InterviewPlanResponse(BaseModel):
+    id: UUID
+    application_id: UUID
+    rubric_version_id: UUID
+    profile_id: UUID
+    version: int
+    status: InterviewPlanStatus
+    attempts: int
+    schema_version: str
+    prompt_version: str
+    provider: str
+    model: str
+    language: str
+    duration_seconds: int
+    plan: dict[str, object] | None
     error_code: str | None
 
 
@@ -389,6 +416,41 @@ def profile_extraction_job_service(
     )
 
 
+def interview_plan_service(
+    session: AsyncSession, actor: ActorContext, settings: Settings
+) -> InterviewPlanService:
+    organization_id = actor.organization_id
+    return InterviewPlanService(
+        InterviewPlanRepository(session, organization_id),
+        ApplicationRepository(session, organization_id),
+        CandidateProfileRepository(session, organization_id),
+        RubricRepository(session, organization_id),
+        AuditRepository(session, organization_id),
+        build_interview_plan_provider(settings),
+        actor,
+    )
+
+
+def _interview_plan_response(run: InterviewPlanRun) -> InterviewPlanResponse:
+    return InterviewPlanResponse(
+        id=run.id,
+        application_id=run.application_id,
+        rubric_version_id=run.rubric_version_id,
+        profile_id=run.profile_id,
+        version=run.version,
+        status=run.status,
+        attempts=run.attempts,
+        schema_version=run.schema_version,
+        prompt_version=run.prompt_version,
+        provider=run.provider,
+        model=run.model,
+        language=run.language,
+        duration_seconds=run.duration_seconds,
+        plan=run.plan_json,
+        error_code=run.error_code,
+    )
+
+
 @app.post("/v1/vacancies", response_model=VacancyResponse, status_code=201, tags=["vacancies"])
 async def create_vacancy(
     payload: VacancyCreate,
@@ -539,6 +601,40 @@ async def create_application(
         rubric_version_id=application.rubric_version_id,
         status=application.status,
     )
+
+
+@app.post(
+    "/v1/applications/{application_id}/interview-plans",
+    response_model=InterviewPlanResponse,
+    status_code=201,
+    tags=["interview-plans"],
+)
+async def generate_interview_plan(
+    application_id: UUID,
+    payload: InterviewPlanCreate,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> InterviewPlanResponse:
+    run = await interview_plan_service(session, actor, settings).generate(
+        application_id, payload.duration_seconds
+    )
+    return _interview_plan_response(run)
+
+
+@app.get(
+    "/v1/interview-plans/{run_id}",
+    response_model=InterviewPlanResponse,
+    tags=["interview-plans"],
+)
+async def get_interview_plan(
+    run_id: UUID,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> InterviewPlanResponse:
+    run = await interview_plan_service(session, actor, settings).get(run_id)
+    return _interview_plan_response(run)
 
 
 @app.post(

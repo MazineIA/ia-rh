@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     antivirus_provider: str = "fake"
     candidate_document_max_bytes: int = 10 * 1024 * 1024
     rubric_suggestion_provider: str = "fake"
+    interview_plan_provider: str = "fake"
 
 
 @lru_cache

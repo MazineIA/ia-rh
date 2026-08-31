@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.config import Settings
+
 
 class PlannedQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -44,11 +46,17 @@ class PlanningInput(BaseModel):
 
 
 class InterviewPlanProvider(Protocol):
+    name: str
+    model: str
+
     async def generate(self, planning_input: PlanningInput) -> dict[str, object]: ...
 
 
 class FakeInterviewPlanProvider:
     """Deterministic provider restricted to synthetic tests and development."""
+
+    name = "fake"
+    model = "deterministic-plan-1"
 
     async def generate(self, planning_input: PlanningInput) -> dict[str, object]:
         questions: list[dict[str, object]] = []
@@ -75,6 +83,36 @@ class FakeInterviewPlanProvider:
             "questions": questions,
             "coverage": coverage,
         }
+
+
+class UnconfiguredInterviewPlanProvider:
+    name = "unconfigured"
+    model = "unconfigured"
+
+    async def generate(self, planning_input: PlanningInput) -> dict[str, object]:
+        del planning_input
+        raise RuntimeError("Interview plan provider is not configured")
+
+
+class InvalidFakeInterviewPlanProvider:
+    name = "fake-invalid"
+    model = "invalid-output-1"
+
+    async def generate(self, planning_input: PlanningInput) -> dict[str, object]:
+        del planning_input
+        return {"unexpected": "invalid synthetic output"}
+
+
+def build_interview_plan_provider(settings: Settings) -> InterviewPlanProvider:
+    if settings.interview_plan_provider == "fake":
+        if settings.environment not in {"development", "test"}:
+            raise RuntimeError("The fake interview plan provider is forbidden in production")
+        return FakeInterviewPlanProvider()
+    if settings.interview_plan_provider == "fake_invalid":
+        if settings.environment != "test":
+            raise RuntimeError("The invalid fake provider is restricted to tests")
+        return InvalidFakeInterviewPlanProvider()
+    return UnconfiguredInterviewPlanProvider()
 
 
 def validate_plan(plan: InterviewPlan, competencies: list[dict[str, object]]) -> None:
