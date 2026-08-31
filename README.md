@@ -11,6 +11,10 @@ A documentação da Fase 0 está em `docs/`.
 A **Fase 2 está concluída**. Vaga/rubrica, candidatos/aplicações, upload seguro,
 extração/revisão assíncrona de perfis e convites opacos estão implementados.
 
+A **Fase 3 está concluída**. Sugestões de rubrica e planos de entrevista versionados,
+validados, aprovados e imutáveis estão implementados. A Fase 4 começou pelos contratos
+locais de sessão; integração LiveKit real depende de credenciais sandbox autorizadas.
+
 ## Requisitos
 
 - Node.js 24.x

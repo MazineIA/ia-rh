@@ -1,12 +1,16 @@
 import asyncio
-from datetime import UTC, datetime
+import hashlib
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
+from sqlalchemy import delete, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.config import Settings, get_settings
+from app.db.session import session_scope
 from app.domain.candidates import (
     Application,
     Candidate,
@@ -14,6 +18,8 @@ from app.domain.candidates import (
     CandidateDocumentStatus,
     CandidateProfile,
     CandidateProfileStatus,
+    InterviewPlanRun,
+    InterviewResumeToken,
 )
 from app.domain.organizations import MembershipRole, OrganizationMember
 from app.domain.vacancies import Competency, RubricStatus, RubricVersion, Vacancy
@@ -175,6 +181,21 @@ async def test_plan_generation_is_versioned_retried_and_tenant_isolated(
                     json={"duration_seconds": 600},
                 ),
             )
+            approved = await client.post(
+                f"/v1/interview-plans/{first.json()['id']}/approve",
+                headers=headers,
+                json={},
+            )
+            repeated_approval = await client.post(
+                f"/v1/interview-plans/{first.json()['id']}/approve",
+                headers=headers,
+                json={},
+            )
+            regenerated = await client.post(
+                f"/v1/applications/{application_id}/interview-plans",
+                headers=headers,
+                json={"duration_seconds": 600},
+            )
             app.dependency_overrides[get_settings] = lambda: Settings(
                 environment="test",
                 database_url=migrated_database,
@@ -184,6 +205,90 @@ async def test_plan_generation_is_versioned_retried_and_tenant_isolated(
                 f"/v1/applications/{application_id}/interview-plans",
                 headers=headers,
                 json={"duration_seconds": 600},
+            )
+            manually_approved = await client.post(
+                f"/v1/interview-plans/{invalid.json()['id']}/approve",
+                headers=headers,
+                json={"reviewed_plan": first.json()["plan"]},
+            )
+            invitation = await client.post(
+                f"/v1/applications/{application_id}/invitations",
+                headers=headers,
+                json={"expires_in_hours": 24, "max_attempts": 2},
+            )
+            invite_token = invitation.json()["token"]
+            public_config = await client.get(f"/v1/public/interviews/{invite_token}/config")
+            start_without_consent = await client.post(f"/v1/public/interviews/{invite_token}/start")
+            stale_consent = await client.post(
+                f"/v1/public/interviews/{invite_token}/consent",
+                json={
+                    "notice_version": "interview-notice.old",
+                    "accepted": True,
+                    "microphone_ready": True,
+                    "audio_output_ready": True,
+                },
+            )
+            consent = await client.post(
+                f"/v1/public/interviews/{invite_token}/consent",
+                json={
+                    "notice_version": public_config.json()["notice_version"],
+                    "accepted": True,
+                    "microphone_ready": True,
+                    "audio_output_ready": True,
+                },
+            )
+            repeated_consent = await client.post(
+                f"/v1/public/interviews/{invite_token}/consent",
+                json={
+                    "notice_version": public_config.json()["notice_version"],
+                    "accepted": True,
+                    "microphone_ready": True,
+                    "audio_output_ready": True,
+                },
+            )
+            started, repeated_start = await asyncio.gather(
+                client.post(f"/v1/public/interviews/{invite_token}/start"),
+                client.post(f"/v1/public/interviews/{invite_token}/start"),
+            )
+            config_after_start = await client.get(f"/v1/public/interviews/{invite_token}/config")
+            resume_token = started.json()["resume_token"]
+            heartbeat = await client.post(
+                "/v1/public/interviews/heartbeat", json={"resume_token": resume_token}
+            )
+            disconnected = await client.post(
+                "/v1/public/interviews/disconnect", json={"resume_token": resume_token}
+            )
+            resumed = await client.post(
+                "/v1/public/interviews/resume", json={"resume_token": resume_token}
+            )
+            invalid_resume = await client.post(
+                "/v1/public/interviews/resume", json={"resume_token": "x" * 43}
+            )
+            expiring_token = repeated_start.json()["resume_token"]
+            factory = async_sessionmaker(engine, expire_on_commit=False)
+            async with session_scope(factory, organization_id) as tenant_session:
+                await tenant_session.execute(
+                    update(InterviewResumeToken)
+                    .where(
+                        InterviewResumeToken.token_hash
+                        == hashlib.sha256(expiring_token.encode("ascii")).hexdigest()
+                    )
+                    .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+                )
+            expired_resume = await client.post(
+                "/v1/public/interviews/resume", json={"resume_token": expiring_token}
+            )
+            completed = await client.post(
+                "/v1/public/interviews/complete",
+                json={"resume_token": resumed.json()["resume_token"]},
+            )
+            repeated_completion = await client.post(
+                "/v1/public/interviews/complete",
+                json={"resume_token": resumed.json()["resume_token"]},
+            )
+            resume_completed = await client.post(
+                "/v1/public/interviews/resume",
+                json={"resume_token": resumed.json()["resume_token"]},
             )
             forbidden = await client.post(
                 f"/v1/applications/{application_id}/interview-plans",
@@ -204,9 +309,59 @@ async def test_plan_generation_is_versioned_retried_and_tenant_isolated(
     assert first.json()["rubric_version_id"]
     assert first.json()["profile_id"]
     assert invalid.status_code == 201
-    assert invalid.json()["version"] == 3
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+    assert approved.json()["approved_snapshot"]["plan"] == first.json()["plan"]
+    assert approved.json()["approved_by_user_id"]
+    assert repeated_approval.json() == approved.json()
+    assert regenerated.json()["version"] == 3
+    assert regenerated.json()["status"] == "ready"
+    assert invalid.json()["version"] == 4
     assert invalid.json()["status"] == "manual_review"
     assert invalid.json()["attempts"] == 2
     assert invalid.json()["plan"] is None
+    assert manually_approved.status_code == 200
+    assert manually_approved.json()["status"] == "approved"
+    assert manually_approved.json()["approved_snapshot"]["plan"] == first.json()["plan"]
+    assert invitation.status_code == 201
+    assert public_config.json()["audio_recording_enabled"] is False
+    assert start_without_consent.status_code == 409
+    assert stale_consent.status_code == 409
+    assert consent.status_code == 200
+    assert repeated_consent.json() == consent.json()
+    assert started.status_code == 200
+    assert repeated_start.status_code == 200
+    assert started.json()["session_id"] == repeated_start.json()["session_id"]
+    assert started.json()["room_name"] == repeated_start.json()["room_name"]
+    assert started.json()["participant_token"].startswith("fake_")
+    assert config_after_start.json()["attempts_remaining"] == 1
+    assert heartbeat.json()["status"] == "in_progress"
+    assert heartbeat.json()["last_heartbeat_at"]
+    assert disconnected.json()["status"] == "disconnected"
+    assert disconnected.json()["disconnected_at"]
+    assert resumed.status_code == 200
+    assert resumed.json()["session_id"] == started.json()["session_id"]
+    assert resumed.json()["room_name"] == started.json()["room_name"]
+    assert resumed.json()["resume_token"] != resume_token
+    assert invalid_resume.status_code == 404
+    assert expired_resume.status_code == 410
+    assert completed.json()["status"] == "completed"
+    assert completed.json()["completed_at"]
+    assert repeated_completion.json() == completed.json()
+    assert resume_completed.status_code == 409
     assert forbidden.status_code == 403
     assert hidden.status_code == 404
+
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    with pytest.raises(DBAPIError, match="immutable"):
+        async with session_scope(factory, organization_id) as session:
+            await session.execute(
+                update(InterviewPlanRun)
+                .where(InterviewPlanRun.id == UUID(first.json()["id"]))
+                .values(plan_json={"tampered": True})
+            )
+    with pytest.raises(DBAPIError, match="immutable"):
+        async with session_scope(factory, organization_id) as session:
+            await session.execute(
+                delete(InterviewPlanRun).where(InterviewPlanRun.id == UUID(first.json()["id"]))
+            )

@@ -62,6 +62,15 @@ class InvitationStatus(StrEnum):
 class InterviewPlanStatus(StrEnum):
     READY = "ready"
     MANUAL_REVIEW = "manual_review"
+    APPROVED = "approved"
+
+
+class InterviewSessionStatus(StrEnum):
+    READY = "ready"
+    IN_PROGRESS = "in_progress"
+    DISCONNECTED = "disconnected"
+    COMPLETED = "completed"
+    FAILED = "failed"
 
 
 class Candidate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -283,6 +292,7 @@ class InterviewPlanRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             ["candidate_profiles.organization_id", "candidate_profiles.id"],
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(["approved_by_user_id"], ["users.id"], ondelete="RESTRICT"),
         Index(
             "ix_interview_plan_runs_organization_application", "organization_id", "application_id"
         ),
@@ -305,6 +315,98 @@ class InterviewPlanRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     plan_json: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    approved_snapshot: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by_user_id: Mapped[UUID | None] = mapped_column(nullable=True)
+
+
+class InterviewConsent(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "interview_consents"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "invitation_id", "notice_version"),
+        UniqueConstraint("organization_id", "id"),
+        ForeignKeyConstraint(
+            ["organization_id", "invitation_id"],
+            ["invitations.organization_id", "invitations.id"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_interview_consents_organization_invitation", "organization_id", "invitation_id"),
+    )
+
+    organization_id: Mapped[UUID] = mapped_column(nullable=False)
+    invitation_id: Mapped[UUID] = mapped_column(nullable=False)
+    notice_version: Mapped[str] = mapped_column(String(60), nullable=False)
+    microphone_ready: Mapped[bool] = mapped_column(nullable=False)
+    audio_output_ready: Mapped[bool] = mapped_column(nullable=False)
+    accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class InterviewSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "interview_sessions"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
+        UniqueConstraint("organization_id", "invitation_id"),
+        UniqueConstraint("room_name"),
+        ForeignKeyConstraint(
+            ["organization_id", "application_id"],
+            ["applications.organization_id", "applications.id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "invitation_id"],
+            ["invitations.organization_id", "invitations.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "consent_id"],
+            ["interview_consents.organization_id", "interview_consents.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "interview_plan_id"],
+            ["interview_plan_runs.organization_id", "interview_plan_runs.id"],
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_interview_sessions_organization_application", "organization_id", "application_id"
+        ),
+    )
+
+    organization_id: Mapped[UUID] = mapped_column(nullable=False)
+    application_id: Mapped[UUID] = mapped_column(nullable=False)
+    invitation_id: Mapped[UUID] = mapped_column(nullable=False)
+    consent_id: Mapped[UUID] = mapped_column(nullable=False)
+    interview_plan_id: Mapped[UUID] = mapped_column(nullable=False)
+    status: Mapped[InterviewSessionStatus] = mapped_column(
+        Enum(InterviewSessionStatus, name="interview_session_status", native_enum=False),
+        nullable=False,
+    )
+    room_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class InterviewResumeToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "interview_resume_tokens"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
+        UniqueConstraint("token_hash"),
+        ForeignKeyConstraint(
+            ["organization_id", "interview_session_id"],
+            ["interview_sessions.organization_id", "interview_sessions.id"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_interview_resume_tokens_session", "organization_id", "interview_session_id"),
+    )
+
+    organization_id: Mapped[UUID] = mapped_column(nullable=False)
+    interview_session_id: Mapped[UUID] = mapped_column(nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 ALLOWED_APPLICATION_TRANSITIONS: dict[ApplicationStatus, frozenset[ApplicationStatus]] = {

@@ -65,3 +65,27 @@ class InterviewPlanRepository:
             )
         )
         return result.one_or_none()
+
+    async def get_for_update(self, run_id: UUID) -> InterviewPlanRun | None:
+        result = await self._session.scalars(
+            select(InterviewPlanRun)
+            .where(
+                InterviewPlanRun.organization_id == self._organization_id,
+                InterviewPlanRun.id == run_id,
+            )
+            .with_for_update()
+        )
+        return result.one_or_none()
+
+    async def get_latest_approved(self, application_id: UUID) -> InterviewPlanRun | None:
+        result = await self._session.scalars(
+            select(InterviewPlanRun)
+            .where(
+                InterviewPlanRun.organization_id == self._organization_id,
+                InterviewPlanRun.application_id == application_id,
+                InterviewPlanRun.status == InterviewPlanStatus.APPROVED,
+            )
+            .order_by(InterviewPlanRun.version.desc())
+            .limit(1)
+        )
+        return result.one_or_none()

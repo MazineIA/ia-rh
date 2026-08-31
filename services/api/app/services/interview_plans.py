@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -98,4 +99,59 @@ class InterviewPlanService:
         run = await self._plans.get(run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="Interview plan not found")
+        return run
+
+    async def approve(
+        self, run_id: UUID, reviewed_plan: dict[str, object] | None
+    ) -> InterviewPlanRun:
+        self._actor.require_role(MembershipRole.OWNER, MembershipRole.RECRUITER)
+        run = await self._plans.get_for_update(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Interview plan not found")
+        if run.status is InterviewPlanStatus.APPROVED:
+            return run
+        raw_plan = reviewed_plan if reviewed_plan is not None else run.plan_json
+        if raw_plan is None:
+            raise HTTPException(status_code=409, detail="A valid reviewed plan is required")
+        rubric = await self._rubrics.get_with_competencies(run.rubric_version_id)
+        if rubric is None:
+            raise HTTPException(status_code=409, detail="Interview plan rubric is unavailable")
+        competencies = [
+            {
+                "id": item.id,
+                "name": item.name,
+                "question": item.question,
+                "expected_evidence": item.expected_evidence,
+            }
+            for item in rubric.competencies
+        ]
+        try:
+            plan = InterviewPlan.model_validate(raw_plan)
+            validate_plan(plan, competencies)
+        except (ValidationError, ValueError) as error:
+            raise HTTPException(status_code=422, detail="Reviewed plan is invalid") from error
+        if plan.language != run.language or plan.duration_seconds != run.duration_seconds:
+            raise HTTPException(status_code=422, detail="Reviewed plan context cannot change")
+        run.plan_json = plan.model_dump(mode="json")
+        run.approved_snapshot = {
+            "application_id": str(run.application_id),
+            "rubric_version_id": str(run.rubric_version_id),
+            "profile_id": str(run.profile_id),
+            "schema_version": run.schema_version,
+            "prompt_version": run.prompt_version,
+            "provider": run.provider,
+            "model": run.model,
+            "language": run.language,
+            "duration_seconds": run.duration_seconds,
+            "plan": run.plan_json,
+        }
+        run.status = InterviewPlanStatus.APPROVED
+        run.approved_at = datetime.now(UTC)
+        run.approved_by_user_id = self._actor.user_id
+        await self._audit.record(
+            actor_user_id=self._actor.user_id,
+            action="interview_plan.approved",
+            target_type="interview_plan_run",
+            target_id=run.id,
+        )
         return run

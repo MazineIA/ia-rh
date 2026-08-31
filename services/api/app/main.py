@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,8 @@ from app.domain.candidates import (
     CandidateStatus,
     InterviewPlanRun,
     InterviewPlanStatus,
+    InterviewSession,
+    InterviewSessionStatus,
     ProfileExtractionJob,
     ProfileExtractionJobStatus,
 )
@@ -31,6 +33,7 @@ from app.domain.vacancies import (
     VacancyStatus,
 )
 from app.interview_plans import build_interview_plan_provider
+from app.interview_sessions import build_interview_session_provider
 from app.profiles import CandidateProfileData
 from app.repositories.audit import AuditRepository
 from app.repositories.candidates import ApplicationRepository, CandidateRepository
@@ -45,6 +48,7 @@ from app.rubric_suggestions import build_rubric_suggestion_provider
 from app.services.candidates import CandidateApplicationService
 from app.services.documents import CandidateDocumentService
 from app.services.interview_plans import InterviewPlanService
+from app.services.interview_sessions import PublicInterviewSessionService
 from app.services.invitations import InvitationService, PublicInvitationService
 from app.services.profile_jobs import ProfileExtractionJobService
 from app.services.profiles import CandidateProfileService
@@ -158,6 +162,44 @@ class PublicInvitationConfig(BaseModel):
     valid: bool
     expires_at: datetime
     attempts_remaining: int
+    notice_version: str
+    requires_microphone: bool = True
+    requires_audio_output: bool = True
+    audio_recording_enabled: bool = False
+
+
+class InterviewConsentCreate(BaseModel):
+    notice_version: str = Field(min_length=1, max_length=60)
+    accepted: bool
+    microphone_ready: bool
+    audio_output_ready: bool
+
+
+class InterviewConsentResponse(BaseModel):
+    id: UUID
+    notice_version: str
+    accepted_at: datetime
+
+
+class PublicInterviewStartResponse(BaseModel):
+    session_id: UUID
+    status: InterviewSessionStatus
+    room_name: str
+    participant_token: str
+    expires_in_seconds: int
+    resume_token: str
+
+
+class InterviewResumeRequest(BaseModel):
+    resume_token: str = Field(min_length=32, max_length=200)
+
+
+class PublicInterviewStateResponse(BaseModel):
+    session_id: UUID
+    status: InterviewSessionStatus
+    last_heartbeat_at: datetime | None
+    disconnected_at: datetime | None
+    completed_at: datetime | None
 
 
 class DocumentUploadRequest(BaseModel):
@@ -216,6 +258,10 @@ class InterviewPlanCreate(BaseModel):
     duration_seconds: int = Field(default=900, ge=600, le=1_200)
 
 
+class InterviewPlanApproval(BaseModel):
+    reviewed_plan: dict[str, object] | None = None
+
+
 class InterviewPlanResponse(BaseModel):
     id: UUID
     application_id: UUID
@@ -232,6 +278,9 @@ class InterviewPlanResponse(BaseModel):
     duration_seconds: int
     plan: dict[str, object] | None
     error_code: str | None
+    approved_snapshot: dict[str, object] | None
+    approved_at: datetime | None
+    approved_by_user_id: UUID | None
 
 
 app = FastAPI(
@@ -448,6 +497,9 @@ def _interview_plan_response(run: InterviewPlanRun) -> InterviewPlanResponse:
         duration_seconds=run.duration_seconds,
         plan=run.plan_json,
         error_code=run.error_code,
+        approved_snapshot=run.approved_snapshot,
+        approved_at=run.approved_at,
+        approved_by_user_id=run.approved_by_user_id,
     )
 
 
@@ -638,6 +690,24 @@ async def get_interview_plan(
 
 
 @app.post(
+    "/v1/interview-plans/{run_id}/approve",
+    response_model=InterviewPlanResponse,
+    tags=["interview-plans"],
+)
+async def approve_interview_plan(
+    run_id: UUID,
+    payload: InterviewPlanApproval,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> InterviewPlanResponse:
+    run = await interview_plan_service(session, actor, settings).approve(
+        run_id, payload.reviewed_plan
+    )
+    return _interview_plan_response(run)
+
+
+@app.post(
     "/v1/applications/{application_id}/invitations",
     response_model=InvitationResponse,
     status_code=201,
@@ -670,13 +740,147 @@ async def issue_invitation(
 async def public_invitation_config(
     invite_token: str,
     session: Annotated[AsyncSession, Depends(public_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> PublicInvitationConfig:
     invitation = await PublicInvitationService(InvitationRepository(session)).resolve(invite_token)
     return PublicInvitationConfig(
         valid=True,
         expires_at=invitation.expires_at,
         attempts_remaining=invitation.max_attempts - invitation.attempts,
+        notice_version=settings.interview_notice_version,
     )
+
+
+@app.post(
+    "/v1/public/interviews/{invite_token}/consent",
+    response_model=InterviewConsentResponse,
+    tags=["public-interviews"],
+)
+async def accept_interview_consent(
+    invite_token: str,
+    payload: InterviewConsentCreate,
+    session: Annotated[AsyncSession, Depends(public_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> InterviewConsentResponse:
+    if not payload.accepted:
+        raise HTTPException(status_code=422, detail="Interview consent is required")
+    consent = await PublicInterviewSessionService(
+        session, build_interview_session_provider(settings), settings
+    ).consent(
+        invite_token,
+        notice_version=payload.notice_version,
+        microphone_ready=payload.microphone_ready,
+        audio_output_ready=payload.audio_output_ready,
+    )
+    return InterviewConsentResponse(
+        id=consent.id,
+        notice_version=consent.notice_version,
+        accepted_at=consent.accepted_at,
+    )
+
+
+@app.post(
+    "/v1/public/interviews/{invite_token}/start",
+    response_model=PublicInterviewStartResponse,
+    tags=["public-interviews"],
+)
+async def start_public_interview(
+    invite_token: str,
+    session: Annotated[AsyncSession, Depends(public_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> PublicInterviewStartResponse:
+    started = await PublicInterviewSessionService(
+        session, build_interview_session_provider(settings), settings
+    ).start(invite_token)
+    return PublicInterviewStartResponse(
+        session_id=started.interview_session.id,
+        status=started.interview_session.status,
+        room_name=started.access.room_name,
+        participant_token=started.access.participant_token,
+        expires_in_seconds=started.access.expires_in_seconds,
+        resume_token=started.resume_token,
+    )
+
+
+@app.post(
+    "/v1/public/interviews/resume",
+    response_model=PublicInterviewStartResponse,
+    tags=["public-interviews"],
+)
+async def resume_public_interview(
+    payload: InterviewResumeRequest,
+    session: Annotated[AsyncSession, Depends(public_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> PublicInterviewStartResponse:
+    resumed = await PublicInterviewSessionService(
+        session, build_interview_session_provider(settings), settings
+    ).resume(payload.resume_token)
+    return PublicInterviewStartResponse(
+        session_id=resumed.interview_session.id,
+        status=resumed.interview_session.status,
+        room_name=resumed.access.room_name,
+        participant_token=resumed.access.participant_token,
+        expires_in_seconds=resumed.access.expires_in_seconds,
+        resume_token=resumed.resume_token,
+    )
+
+
+def _public_interview_state(interview_session: InterviewSession) -> PublicInterviewStateResponse:
+    return PublicInterviewStateResponse(
+        session_id=interview_session.id,
+        status=interview_session.status,
+        last_heartbeat_at=interview_session.last_heartbeat_at,
+        disconnected_at=interview_session.disconnected_at,
+        completed_at=interview_session.completed_at,
+    )
+
+
+@app.post(
+    "/v1/public/interviews/heartbeat",
+    response_model=PublicInterviewStateResponse,
+    tags=["public-interviews"],
+)
+async def heartbeat_public_interview(
+    payload: InterviewResumeRequest,
+    session: Annotated[AsyncSession, Depends(public_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> PublicInterviewStateResponse:
+    service = PublicInterviewSessionService(
+        session, build_interview_session_provider(settings), settings
+    )
+    return _public_interview_state(await service.heartbeat(payload.resume_token))
+
+
+@app.post(
+    "/v1/public/interviews/disconnect",
+    response_model=PublicInterviewStateResponse,
+    tags=["public-interviews"],
+)
+async def disconnect_public_interview(
+    payload: InterviewResumeRequest,
+    session: Annotated[AsyncSession, Depends(public_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> PublicInterviewStateResponse:
+    service = PublicInterviewSessionService(
+        session, build_interview_session_provider(settings), settings
+    )
+    return _public_interview_state(await service.disconnect(payload.resume_token))
+
+
+@app.post(
+    "/v1/public/interviews/complete",
+    response_model=PublicInterviewStateResponse,
+    tags=["public-interviews"],
+)
+async def complete_public_interview(
+    payload: InterviewResumeRequest,
+    session: Annotated[AsyncSession, Depends(public_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> PublicInterviewStateResponse:
+    service = PublicInterviewSessionService(
+        session, build_interview_session_provider(settings), settings
+    )
+    return _public_interview_state(await service.complete(payload.resume_token))
 
 
 @app.post(
