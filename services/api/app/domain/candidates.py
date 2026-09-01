@@ -73,6 +73,11 @@ class InterviewSessionStatus(StrEnum):
     FAILED = "failed"
 
 
+class InterviewTurnSpeaker(StrEnum):
+    CANDIDATE = "candidate"
+    AGENT = "agent"
+
+
 class Candidate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "candidates"
     __table_args__ = (
@@ -388,6 +393,9 @@ class InterviewSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         DateTime(timezone=True), nullable=True
     )
     disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    elapsed_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    interviewer_checkpoint: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    covered_question_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
 
 
 class InterviewResumeToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -407,6 +415,36 @@ class InterviewResumeToken(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     interview_session_id: Mapped[UUID] = mapped_column(nullable=False)
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class InterviewTurn(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "interview_turns"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "id"),
+        UniqueConstraint("organization_id", "interview_session_id", "sequence"),
+        UniqueConstraint("organization_id", "interview_session_id", "event_id"),
+        ForeignKeyConstraint(
+            ["organization_id", "interview_session_id"],
+            ["interview_sessions.organization_id", "interview_sessions.id"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_interview_turns_organization_session", "organization_id", "interview_session_id"),
+    )
+
+    organization_id: Mapped[UUID] = mapped_column(nullable=False)
+    interview_session_id: Mapped[UUID] = mapped_column(nullable=False)
+    event_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    speaker: Mapped[InterviewTurnSpeaker] = mapped_column(
+        Enum(InterviewTurnSpeaker, name="interview_turn_speaker", native_enum=False),
+        nullable=False,
+    )
+    text: Mapped[str] = mapped_column(String(20_000), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    question_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    start_offset_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    end_offset_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_final: Mapped[bool] = mapped_column(nullable=False, default=True)
 
 
 ALLOWED_APPLICATION_TRANSITIONS: dict[ApplicationStatus, frozenset[ApplicationStatus]] = {

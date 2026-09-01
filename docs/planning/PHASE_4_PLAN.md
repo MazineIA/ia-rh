@@ -8,11 +8,11 @@
 
 - 4A: consentimento versionado, preflight declarado, sessão persistente e start idempotente — concluída;
 - 4B: resume token opaco, heartbeat, desconexão, retomada e conclusão idempotente — concluída;
-- 4C: máquina de estados determinística do entrevistador e contratos STT–LLM–TTS;
-- 4D: turnos finais, controle de duplicidade, tempo e cobertura;
-- 4E: UI pública responsiva para consentimento, preflight, entrevista e reconexão;
-- 4F: integração LiveKit sandbox, dispatch explícito e tokens efêmeros — bloqueada até
-  autorização de credenciais;
+- 4C: máquina de estados determinística do entrevistador e contratos STT–LLM–TTS — concluída;
+- 4D: turnos finais, controle de duplicidade, tempo e cobertura — concluída;
+- 4E: UI pública responsiva para consentimento, preflight, entrevista e reconexão — concluída;
+- 4F: provider LiveKit, dispatch explícito e tokens efêmeros — implementação concluída;
+  validação sandbox bloqueada até autorização de credenciais;
 - 4G: demonstração completa em staging/teste e relatório do experimento.
 
 ## Regras de segurança

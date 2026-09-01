@@ -1,4 +1,11 @@
 # Voice agent
 
-Reservado para a implementação posterior ao experimento definido em `docs/planning/VOICE_SPIKE_PLAN.md`.
+Orquestrador determinístico da entrevista e contratos locais STT–LLM–TTS.
 
+O módulo atual usa somente providers fake e dados sintéticos. A integração LiveKit real
+permanece bloqueada até autorização de credenciais sandbox.
+
+```powershell
+$env:PYTHONPATH = "."
+python -m pytest tests
+```

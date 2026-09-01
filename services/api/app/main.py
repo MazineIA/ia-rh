@@ -4,6 +4,7 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -184,6 +185,7 @@ class InterviewConsentResponse(BaseModel):
 class PublicInterviewStartResponse(BaseModel):
     session_id: UUID
     status: InterviewSessionStatus
+    server_url: str
     room_name: str
     participant_token: str
     expires_in_seconds: int
@@ -287,6 +289,19 @@ app = FastAPI(
     title="IA-RH API",
     version="0.1.0",
     description="API para entrevistas estruturadas com decisão final humana.",
+)
+
+_cors_settings = Settings()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        origin.strip()
+        for origin in _cors_settings.cors_allowed_origins.split(",")
+        if origin.strip()
+    ],
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["content-type", "x-request-id"],
 )
 
 
@@ -795,6 +810,7 @@ async def start_public_interview(
     return PublicInterviewStartResponse(
         session_id=started.interview_session.id,
         status=started.interview_session.status,
+        server_url=started.access.server_url,
         room_name=started.access.room_name,
         participant_token=started.access.participant_token,
         expires_in_seconds=started.access.expires_in_seconds,
@@ -818,6 +834,7 @@ async def resume_public_interview(
     return PublicInterviewStartResponse(
         session_id=resumed.interview_session.id,
         status=resumed.interview_session.status,
+        server_url=resumed.access.server_url,
         room_name=resumed.access.room_name,
         participant_token=resumed.access.participant_token,
         expires_in_seconds=resumed.access.expires_in_seconds,

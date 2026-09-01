@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import PostgresDsn
+from pydantic import PostgresDsn, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     interview_session_provider: str = "fake"
     interview_notice_version: str = "interview-notice.v1"
     interview_resume_token_ttl_hours: int = 24
+    cors_allowed_origins: str = "http://localhost:3000"
+    livekit_url: str | None = None
+    livekit_api_key: str | None = None
+    livekit_api_secret: SecretStr | None = None
+    livekit_agent_name: str = "ia-rh-interviewer"
+    livekit_participant_token_ttl_seconds: int = 300
 
 
 @lru_cache
