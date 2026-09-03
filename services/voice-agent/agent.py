@@ -30,12 +30,13 @@ async def interview_smoke_test(ctx: JobContext) -> None:
         agent=Agent(instructions=INSTRUCTIONS),
         record=False,
     )
-    session.generate_reply(
+    greeting = session.generate_reply(
         instructions=(
             "Cumprimente brevemente, informe que é um teste sintético sem candidato real "
             "e faça somente a primeira pergunta definida nas instruções."
         )
     )
+    await greeting.wait_for_playout()
 
 
 if __name__ == "__main__":
