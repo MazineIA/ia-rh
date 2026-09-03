@@ -70,6 +70,7 @@ export function CandidateInterview({ inviteToken }: { inviteToken: string }) {
 
     try {
       await room.connect(access.server_url, access.participant_token, { autoSubscribe: true });
+      await room.startAudio();
       await room.localParticipant.setMicrophoneEnabled(true);
     } catch (error) {
       if (roomRef.current === room) roomRef.current = null;
@@ -102,9 +103,6 @@ export function CandidateInterview({ inviteToken }: { inviteToken: string }) {
     setAudioReady(false);
     setMessage("");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      setMicrophoneReady(stream.getAudioTracks().length > 0);
-      stream.getTracks().forEach((track) => track.stop());
       const audioContext = new AudioContext();
       await audioContext.resume();
       const oscillator = audioContext.createOscillator();
@@ -118,6 +116,9 @@ export function CandidateInterview({ inviteToken }: { inviteToken: string }) {
       oscillator.stop(audioContext.currentTime + 0.7);
       await new Promise((resolve) => setTimeout(resolve, 800));
       await audioContext.close();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      setMicrophoneReady(stream.getAudioTracks().length > 0);
+      stream.getTracks().forEach((track) => track.stop());
       setAudioPlayed(true);
       setMessage("O microfone respondeu. Você ouviu o som?");
     } catch {
