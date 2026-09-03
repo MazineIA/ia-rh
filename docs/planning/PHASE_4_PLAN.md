@@ -11,9 +11,12 @@
 - 4C: máquina de estados determinística do entrevistador e contratos STT–LLM–TTS — concluída;
 - 4D: turnos finais, controle de duplicidade, tempo e cobertura — concluída;
 - 4E: UI pública responsiva para consentimento, preflight, entrevista e reconexão — concluída;
-- 4F: provider LiveKit, dispatch explícito e tokens efêmeros — implementação concluída;
-  validação sandbox bloqueada até autorização de credenciais;
-- 4G: demonstração completa em staging/teste e relatório do experimento.
+- 4F: provider LiveKit, dispatch explícito, tokens efêmeros e worker Cloud — concluída;
+  autenticação, implantação e entrada do worker em sala sintética validadas em 2026-09-02;
+- 4G: demonstração completa em staging/teste e relatório do experimento — em andamento;
+  conversa audível em português validada pelo usuário em 2026-09-02; desconexão e
+  reconexão à mesma sala validadas com participante sintético; execução visual em
+  celular ainda pendente.
 
 ## Regras de segurança
 

@@ -12,8 +12,10 @@ A **Fase 2 está concluída**. Vaga/rubrica, candidatos/aplicações, upload seg
 extração/revisão assíncrona de perfis e convites opacos estão implementados.
 
 A **Fase 3 está concluída**. Sugestões de rubrica e planos de entrevista versionados,
-validados, aprovados e imutáveis estão implementados. A Fase 4 começou pelos contratos
-locais de sessão; integração LiveKit real depende de credenciais sandbox autorizadas.
+validados, aprovados e imutáveis estão implementados. Na Fase 4, os contratos locais,
+o worker LiveKit Cloud e o dispatch real estão validados; a demonstração audível e a
+conversa em português foram validados no sandbox. A reconexão real também foi
+validada com participante sintético; a execução visual em celular ainda está pendente.
 
 ## Requisitos
 
