@@ -48,6 +48,9 @@ IA_RH_LIVEKIT_API_SECRET=<secret>
 IA_RH_LIVEKIT_AGENT_NAME=ia-rh-interviewer
 ```
 
+A API normaliza a referência `DATABASE_URL` fornecida pelo Railway para o dialeto
+assíncrono `postgresql+psycopg://` usado pelo SQLAlchemy.
+
 Nunca colocar os valores LiveKit no repositório, em logs ou em variáveis públicas da web.
 
 ## Serviço web
