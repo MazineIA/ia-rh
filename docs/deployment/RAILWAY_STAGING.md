@@ -80,7 +80,8 @@ rewrites do Next.js são compiladas no build. O Dockerfile a recebe como build a
 3. Confirmar `/health` e `/ready` nos logs/healthcheck.
 4. Criar `web`, apontando `API_INTERNAL_BASE_URL` para a API privada.
 5. Gerar o domínio HTTPS da web.
-6. Criar somente dados sintéticos e um convite temporário.
+6. No shell privado da API, executar `/app/.venv/bin/python -m app.staging_seed` e
+   usar o `invitation_token` retornado somente para montar o link temporário de teste.
 7. Executar consentimento, preflight, conversa, desconexão, retomada e conclusão no celular.
 8. Registrar resultado e remover os dados/tokens sintéticos desnecessários.
 
