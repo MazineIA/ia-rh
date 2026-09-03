@@ -95,3 +95,29 @@ rewrites do Next.js são compiladas no build. O Dockerfile a recebe como build a
 - agente entra somente na sala opaca despachada;
 - nenhum áudio é armazenado;
 - logs não contêm convite, resume token, credenciais ou transcrição integral.
+
+## Validação executada em 2026-09-03
+
+Resultado confirmado com dados exclusivamente sintéticos:
+
+- `web`, `api` e `Postgres` online no Railway, com comunicação web–API pela rede privada;
+- página pública carregada por HTTPS em celular;
+- consentimento, permissão do microfone e tom do preflight executados no celular;
+- criação de plano e convite sintéticos pelo comando `python -m app.staging_seed`;
+- dispatch explícito para `ia-rh-interviewer` e entrada de candidato e agente na mesma
+  sala opaca do LiveKit;
+- saudação do agente reproduzida e ouvida pelo usuário no celular;
+- nenhum áudio configurado para armazenamento.
+
+Correções necessárias durante a implantação:
+
+- normalização de `postgresql://` do Railway para `postgresql+psycopg://`;
+- `IA_RH_INTERVIEW_PLAN_PROVIDER=fake` somente no ambiente sintético;
+- `IA_RH_INTERVIEW_SESSION_PROVIDER=livekit` para impedir URLs fictícias na sessão;
+- desbloqueio do áudio do iOS antes de solicitar o microfone;
+- anexação da faixa remota LiveKit a um elemento de áudio no navegador;
+- espera explícita pelo playout da saudação antes de concluir a inicialização do agente.
+
+Ainda falta executar e registrar no ambiente publicado: resposta do candidato, pergunta
+seguinte, desconexão, retomada e encerramento completo. Convites exibidos durante a
+validação devem ser tratados como comprometidos e descartados após o teste.

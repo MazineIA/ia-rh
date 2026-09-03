@@ -17,8 +17,10 @@
   conversa audível em português validada pelo usuário em 2026-09-02; desconexão e
   reconexão à mesma sala validadas com participante sintético; layout, consentimento,
   preflight e estado de desconexão foram executados visualmente em celular em
-  2026-09-03. A confirmação de saída de áudio e a conversa completa no celular ficam
-  pendentes para o ambiente HTTPS na nuvem.
+  2026-09-03. No staging HTTPS do Railway, o usuário confirmou no celular o tom do
+  preflight, a conexão à sala LiveKit e a reprodução audível da saudação do agente em
+  2026-09-03. Permanecem pendentes a conversa completa, a retomada e o encerramento
+  ponta a ponta no ambiente publicado, além do relatório final do experimento.
 
 ## Regras de segurança
 
