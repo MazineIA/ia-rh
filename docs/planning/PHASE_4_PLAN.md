@@ -15,8 +15,10 @@
   autenticação, implantação e entrada do worker em sala sintética validadas em 2026-09-02;
 - 4G: demonstração completa em staging/teste e relatório do experimento — em andamento;
   conversa audível em português validada pelo usuário em 2026-09-02; desconexão e
-  reconexão à mesma sala validadas com participante sintético; execução visual em
-  celular ainda pendente.
+  reconexão à mesma sala validadas com participante sintético; layout, consentimento,
+  preflight e estado de desconexão foram executados visualmente em celular em
+  2026-09-03. A confirmação de saída de áudio e a conversa completa no celular ficam
+  pendentes para o ambiente HTTPS na nuvem.
 
 ## Regras de segurança
 

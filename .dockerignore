@@ -1,0 +1,16 @@
+.git
+.github
+.agents
+.codex
+**/.env*
+**/.next
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/*.tsbuildinfo
+coverage
+playwright-report
+test-results

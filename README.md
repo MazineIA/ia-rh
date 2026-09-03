@@ -15,7 +15,9 @@ A **Fase 3 está concluída**. Sugestões de rubrica e planos de entrevista vers
 validados, aprovados e imutáveis estão implementados. Na Fase 4, os contratos locais,
 o worker LiveKit Cloud e o dispatch real estão validados; a demonstração audível e a
 conversa em português foram validados no sandbox. A reconexão real também foi
-validada com participante sintético; a execução visual em celular ainda está pendente.
+validada com participante sintético. O fluxo visual mobile foi validado até o estado
+de desconexão; saída de áudio e conversa completa no celular serão validadas no
+ambiente HTTPS na nuvem.
 
 ## Requisitos
 
@@ -74,7 +76,11 @@ uv run python -m app.workers.profile_extraction
 Pop-Location
 ```
 
-A web usa `http://localhost:3000`. A API usa `http://localhost:8000`.
+A web usa `http://localhost:3000`. A API usa `http://localhost:8000`; no
+navegador, chamadas em `/api` são encaminhadas pela web para a API local. Para
+outro destino interno, configure `API_INTERNAL_BASE_URL` ao iniciar a web.
+Para testar a interface em outro dispositivo na rede durante o desenvolvimento,
+informe os hosts separados por vírgula em `ALLOWED_DEV_ORIGINS`.
 
 ## Verificação
 

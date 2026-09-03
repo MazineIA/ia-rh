@@ -1,0 +1,93 @@
+# Staging sintético no Railway
+
+Este ambiente existe apenas para validação técnica com dados sintéticos. Não cadastrar
+candidatos reais enquanto OIDC, storage, antivírus, retenção, base legal e região não
+forem aprovados para produção.
+
+## Topologia
+
+- `web`: Next.js público, HTTPS automático;
+- `api`: FastAPI acessível pela rede privada do Railway;
+- `Postgres`: banco do template oficial do Railway;
+- agente de voz: implantação existente no LiveKit Cloud.
+
+Use a região `US East (Virginia)` para `web`, `api` e `Postgres`, mantendo aplicação e
+banco juntos. O Railway não oferece região brasileira na data desta decisão.
+
+## Serviço Postgres
+
+Crie um PostgreSQL no projeto e nomeie o serviço como `Postgres`. Antes do primeiro
+uso, confirme que backups e descarte do ambiente seguem a política de dados sintéticos.
+
+## Serviço API
+
+Conecte o repositório e configure:
+
+- root directory: `/services/api`;
+- builder: Dockerfile;
+- healthcheck: `/ready`;
+- pre-deploy command: `/app/.venv/bin/alembic upgrade head`;
+- porta fixa: `8000`;
+- sem domínio público durante o staging, pois a web usa a rede privada.
+
+Variáveis:
+
+```text
+PORT=8000
+IA_RH_ENVIRONMENT=test
+IA_RH_DATABASE_URL=${{Postgres.DATABASE_URL}}
+IA_RH_AUTHENTICATION_PROVIDER=fake
+IA_RH_STORAGE_PROVIDER=fake
+IA_RH_ANTIVIRUS_PROVIDER=fake
+IA_RH_RUBRIC_SUGGESTION_PROVIDER=fake
+IA_RH_INTERVIEW_PLAN_PROVIDER=fake
+IA_RH_INTERVIEW_SESSION_PROVIDER=livekit
+IA_RH_LIVEKIT_URL=<secret>
+IA_RH_LIVEKIT_API_KEY=<secret>
+IA_RH_LIVEKIT_API_SECRET=<secret>
+IA_RH_LIVEKIT_AGENT_NAME=ia-rh-interviewer
+```
+
+Nunca colocar os valores LiveKit no repositório, em logs ou em variáveis públicas da web.
+
+## Serviço web
+
+Conecte o mesmo repositório e configure:
+
+- root directory: `/`;
+- Dockerfile path: `/apps/web/Dockerfile`;
+- healthcheck: `/`;
+- domínio público gerado pelo Railway;
+- porta fixa: `3000`.
+
+Variáveis:
+
+```text
+PORT=3000
+API_INTERNAL_BASE_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:8000
+```
+
+`API_INTERNAL_BASE_URL` precisa estar disponível durante o build da imagem porque as
+rewrites do Next.js são compiladas no build. O Dockerfile a recebe como build argument.
+
+## Ordem de implantação
+
+1. Criar `Postgres`.
+2. Criar `api`, configurar secrets e executar as migrações no pre-deploy.
+3. Confirmar `/health` e `/ready` nos logs/healthcheck.
+4. Criar `web`, apontando `API_INTERNAL_BASE_URL` para a API privada.
+5. Gerar o domínio HTTPS da web.
+6. Criar somente dados sintéticos e um convite temporário.
+7. Executar consentimento, preflight, conversa, desconexão, retomada e conclusão no celular.
+8. Registrar resultado e remover os dados/tokens sintéticos desnecessários.
+
+## Critérios de aceite
+
+- build reproduzível das duas imagens;
+- migrações aplicadas antes de liberar a API;
+- `/ready` confirma acesso ao PostgreSQL;
+- navegador nunca recebe secrets LiveKit;
+- microfone e saída de áudio funcionam em HTTPS no celular;
+- agente entra somente na sala opaca despachada;
+- nenhum áudio é armazenado;
+- logs não contêm convite, resume token, credenciais ou transcrição integral.
