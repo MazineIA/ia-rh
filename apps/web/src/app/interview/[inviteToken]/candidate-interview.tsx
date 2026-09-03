@@ -45,6 +45,7 @@ export function CandidateInterview({ inviteToken }: { inviteToken: string }) {
   const [accepted, setAccepted] = useState(false);
   const [microphoneReady, setMicrophoneReady] = useState(false);
   const [audioReady, setAudioReady] = useState(false);
+  const [audioPlayed, setAudioPlayed] = useState(false);
   const [checkingAudio, setCheckingAudio] = useState(false);
   const [session, setSession] = useState<StartResponse | null>(null);
   const [message, setMessage] = useState("");
@@ -97,25 +98,32 @@ export function CandidateInterview({ inviteToken }: { inviteToken: string }) {
 
   const testAudio = useCallback(async () => {
     setCheckingAudio(true);
+    setAudioPlayed(false);
+    setAudioReady(false);
     setMessage("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       setMicrophoneReady(stream.getAudioTracks().length > 0);
       stream.getTracks().forEach((track) => track.stop());
       const audioContext = new AudioContext();
+      await audioContext.resume();
       const oscillator = audioContext.createOscillator();
       const gain = audioContext.createGain();
-      gain.gain.value = 0.08;
+      oscillator.type = "sine";
+      oscillator.frequency.value = 740;
+      gain.gain.setValueAtTime(0.22, audioContext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.7);
       oscillator.connect(gain).connect(audioContext.destination);
       oscillator.start();
-      oscillator.stop(audioContext.currentTime + 0.18);
-      await new Promise((resolve) => setTimeout(resolve, 220));
+      oscillator.stop(audioContext.currentTime + 0.7);
+      await new Promise((resolve) => setTimeout(resolve, 800));
       await audioContext.close();
-      setAudioReady(true);
-      setMessage("Áudio pronto. Você ouviu um som curto e o microfone respondeu.");
+      setAudioPlayed(true);
+      setMessage("O microfone respondeu. Você ouviu o som?");
     } catch {
       setMicrophoneReady(false);
       setAudioReady(false);
+      setAudioPlayed(false);
       setMessage("Não conseguimos acessar o microfone. Confira a permissão do navegador.");
     } finally {
       setCheckingAudio(false);
@@ -251,6 +259,12 @@ export function CandidateInterview({ inviteToken }: { inviteToken: string }) {
             </div>
             <div className="button-row">
               <button className="secondary-button" onClick={testAudio} disabled={checkingAudio}>{checkingAudio ? "Testando…" : "Testar meu áudio"}</button>
+              {audioPlayed && !audioReady && (
+                <button className="secondary-button" onClick={() => {
+                  setAudioReady(true);
+                  setMessage("Áudio confirmado. Microfone e alto-falante estão prontos.");
+                }}>Sim, ouvi o som</button>
+              )}
               <button className="primary-button" onClick={begin} disabled={!microphoneReady || !audioReady}>Iniciar entrevista</button>
             </div>
           </>
