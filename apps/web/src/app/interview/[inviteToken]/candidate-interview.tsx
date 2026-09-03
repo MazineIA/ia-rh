@@ -51,19 +51,42 @@ export function CandidateInterview({ inviteToken }: { inviteToken: string }) {
   const [message, setMessage] = useState("");
   const [elapsed, setElapsed] = useState(0);
   const roomRef = useRef<Room | null>(null);
+  const remoteAudioElementsRef = useRef<HTMLMediaElement[]>([]);
   const storageKey = useMemo(() => `ia-rh:resume:${inviteToken}`, [inviteToken]);
 
   const connectVoice = useCallback(async (access: StartResponse) => {
     const { Room: LiveKitRoom, RoomEvent } = await import("livekit-client");
+    const removeRemoteAudio = () => {
+      remoteAudioElementsRef.current.forEach((element) => element.remove());
+      remoteAudioElementsRef.current = [];
+    };
     const previousRoom = roomRef.current;
     roomRef.current = null;
     previousRoom?.disconnect();
+    removeRemoteAudio();
 
     const room = new LiveKitRoom({ adaptiveStream: true, dynacast: true });
     roomRef.current = room;
+    room.on(RoomEvent.TrackSubscribed, (track) => {
+      if (track.kind !== "audio") return;
+      const element = track.attach();
+      element.autoplay = true;
+      element.dataset.iaRhRemoteAudio = "true";
+      element.style.display = "none";
+      document.body.appendChild(element);
+      remoteAudioElementsRef.current.push(element);
+    });
+    room.on(RoomEvent.TrackUnsubscribed, (track) => {
+      const detached = track.detach();
+      detached.forEach((element) => element.remove());
+      remoteAudioElementsRef.current = remoteAudioElementsRef.current.filter(
+        (element) => !detached.includes(element),
+      );
+    });
     room.on(RoomEvent.Disconnected, () => {
       if (roomRef.current === room) {
         roomRef.current = null;
+        removeRemoteAudio();
         setStage("disconnected");
       }
     });
@@ -83,6 +106,8 @@ export function CandidateInterview({ inviteToken }: { inviteToken: string }) {
     const room = roomRef.current;
     roomRef.current = null;
     room?.disconnect();
+    remoteAudioElementsRef.current.forEach((element) => element.remove());
+    remoteAudioElementsRef.current = [];
   }, []);
 
   useEffect(() => {
