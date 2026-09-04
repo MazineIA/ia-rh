@@ -118,6 +118,6 @@ Correções necessárias durante a implantação:
 - anexação da faixa remota LiveKit a um elemento de áudio no navegador;
 - espera explícita pelo playout da saudação antes de concluir a inicialização do agente.
 
-Ainda falta executar e registrar no ambiente publicado: resposta do candidato, pergunta
-seguinte, desconexão, retomada e encerramento completo. Convites exibidos durante a
-validação devem ser tratados como comprometidos e descartados após o teste.
+Em 2026-09-04, o usuário confirmou no ambiente publicado a resposta do candidato, a
+pergunta seguinte, a desconexão, a retomada e o encerramento completo. Convites exibidos
+durante a validação devem ser tratados como comprometidos e descartados após o teste.

@@ -1,6 +1,6 @@
 # Fase 4 — Entrevista por voz
 
-**Status:** em andamento  
+**Status:** concluída
 **Início:** 2026-08-31  
 **Limite atual:** providers fake e contratos locais; nenhuma credencial ou recurso externo.
 
@@ -13,14 +13,15 @@
 - 4E: UI pública responsiva para consentimento, preflight, entrevista e reconexão — concluída;
 - 4F: provider LiveKit, dispatch explícito, tokens efêmeros e worker Cloud — concluída;
   autenticação, implantação e entrada do worker em sala sintética validadas em 2026-09-02;
-- 4G: demonstração completa em staging/teste e relatório do experimento — em andamento;
+- 4G: demonstração completa em staging/teste e relatório do experimento — concluída;
   conversa audível em português validada pelo usuário em 2026-09-02; desconexão e
   reconexão à mesma sala validadas com participante sintético; layout, consentimento,
   preflight e estado de desconexão foram executados visualmente em celular em
   2026-09-03. No staging HTTPS do Railway, o usuário confirmou no celular o tom do
   preflight, a conexão à sala LiveKit e a reprodução audível da saudação do agente em
-  2026-09-03. Permanecem pendentes a conversa completa, a retomada e o encerramento
-  ponta a ponta no ambiente publicado, além do relatório final do experimento.
+  2026-09-03. Em 2026-09-04, o usuário confirmou a conversa completa, a retomada após
+  desconexão e o encerramento ponta a ponta no ambiente publicado. O resultado e os
+  limites da validação estão registrados em `PHASE_4_REPORT.md`.
 
 ## Regras de segurança
 

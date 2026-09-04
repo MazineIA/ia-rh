@@ -1,4 +1,7 @@
 # Prompt specs
 
-Schemas e prompts versionados serão adicionados durante a trilha de planejamento e avaliação.
+Especificações disponíveis:
 
+- `rubric-generator.v1.md`;
+- `interview-planner.v1.md`;
+- `competency-evaluator.v1.md`.

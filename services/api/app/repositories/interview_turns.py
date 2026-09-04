@@ -21,6 +21,18 @@ class InterviewTurnRepository:
         )
         return result.one_or_none()
 
+    async def list_final(self, interview_session_id: UUID) -> list[InterviewTurn]:
+        result = await self._session.scalars(
+            select(InterviewTurn)
+            .where(
+                InterviewTurn.organization_id == self._organization_id,
+                InterviewTurn.interview_session_id == interview_session_id,
+                InterviewTurn.is_final.is_(True),
+            )
+            .order_by(InterviewTurn.sequence)
+        )
+        return list(result)
+
     async def add_final(
         self,
         *,

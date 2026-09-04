@@ -39,6 +39,7 @@ from app.profiles import CandidateProfileData
 from app.repositories.audit import AuditRepository
 from app.repositories.candidates import ApplicationRepository, CandidateRepository
 from app.repositories.documents import CandidateDocumentRepository
+from app.repositories.evaluations import EvaluationJobRepository
 from app.repositories.interview_plans import InterviewPlanRepository
 from app.repositories.invitations import InvitationRepository
 from app.repositories.profile_jobs import ProfileExtractionJobRepository
@@ -897,7 +898,11 @@ async def complete_public_interview(
     service = PublicInterviewSessionService(
         session, build_interview_session_provider(settings), settings
     )
-    return _public_interview_state(await service.complete(payload.resume_token))
+    interview_session = await service.complete(payload.resume_token)
+    await EvaluationJobRepository(session, interview_session.organization_id).enqueue(
+        interview_session.id
+    )
+    return _public_interview_state(interview_session)
 
 
 @app.post(

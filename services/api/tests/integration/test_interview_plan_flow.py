@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
@@ -13,6 +13,7 @@ from app.config import Settings, get_settings
 from app.db.session import session_scope
 from app.domain.candidates import (
     Application,
+    ApplicationStatus,
     Candidate,
     CandidateDocument,
     CandidateDocumentStatus,
@@ -22,6 +23,12 @@ from app.domain.candidates import (
     InterviewResumeToken,
     InterviewTurnSpeaker,
 )
+from app.domain.evaluations import (
+    EvaluationJob,
+    EvaluationJobStatus,
+    EvaluationRun,
+    EvaluationRunStatus,
+)
 from app.domain.organizations import MembershipRole, OrganizationMember
 from app.domain.vacancies import Competency, RubricStatus, RubricVersion, Vacancy
 from app.main import app
@@ -29,6 +36,7 @@ from app.repositories.interview_sessions import InterviewSessionRepository
 from app.repositories.interview_turns import InterviewTurnRepository
 from app.repositories.organizations import OrganizationRepository, UserRepository
 from app.services.interview_turns import FinalTurnInput, InterviewTurnService
+from app.workers.evaluation import process_next_job as process_next_evaluation_job
 
 
 async def _seed_plan_context(
@@ -320,6 +328,9 @@ async def test_plan_generation_is_versioned_retried_and_tenant_isolated(
                 "/v1/public/interviews/complete",
                 json={"resume_token": resumed.json()["resume_token"]},
             )
+            evaluation_processed = await process_next_evaluation_job(
+                Settings(environment="test", database_url=migrated_database)
+            )
             resume_completed = await client.post(
                 "/v1/public/interviews/resume",
                 json={"resume_token": resumed.json()["resume_token"]},
@@ -335,6 +346,20 @@ async def test_plan_generation_is_versioned_retried_and_tenant_isolated(
             )
     finally:
         app.dependency_overrides.clear()
+
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_scope(factory, organization_id) as tenant_session:
+        evaluation_run = await tenant_session.scalar(
+            select(EvaluationRun).where(
+                EvaluationRun.interview_session_id == UUID(started.json()["session_id"])
+            )
+        )
+        evaluation_job = await tenant_session.scalar(
+            select(EvaluationJob).where(
+                EvaluationJob.interview_session_id == UUID(started.json()["session_id"])
+            )
+        )
+        evaluated_application = await tenant_session.get(Application, application_id)
 
     assert first.status_code == 201
     assert second.status_code == 201
@@ -393,11 +418,19 @@ async def test_plan_generation_is_versioned_retried_and_tenant_isolated(
     assert completed.json()["status"] == "completed"
     assert completed.json()["completed_at"]
     assert repeated_completion.json() == completed.json()
+    assert evaluation_processed is True
+    assert evaluation_job is not None
+    assert evaluation_job.status is EvaluationJobStatus.SUCCEEDED
+    assert evaluation_run is not None
+    assert evaluation_run.status is EvaluationRunStatus.READY
+    assert evaluation_run.attempts == 1
+    assert evaluation_run.validated_output_json is not None
+    assert evaluated_application is not None
+    assert evaluated_application.status is ApplicationStatus.REVIEW_READY
     assert resume_completed.status_code == 409
     assert forbidden.status_code == 403
     assert hidden.status_code == 404
 
-    factory = async_sessionmaker(engine, expire_on_commit=False)
     with pytest.raises(DBAPIError, match="immutable"):
         async with session_scope(factory, organization_id) as session:
             await session.execute(
@@ -409,4 +442,11 @@ async def test_plan_generation_is_versioned_retried_and_tenant_isolated(
         async with session_scope(factory, organization_id) as session:
             await session.execute(
                 delete(InterviewPlanRun).where(InterviewPlanRun.id == UUID(first.json()["id"]))
+            )
+    with pytest.raises(DBAPIError, match="permission denied|immutable"):
+        async with session_scope(factory, organization_id) as session:
+            await session.execute(
+                update(EvaluationRun)
+                .where(EvaluationRun.id == evaluation_run.id)
+                .values(validation_json={"tampered": True})
             )
