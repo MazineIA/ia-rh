@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 
+from app.authorization import ActorContext
 from app.domain.candidates import (
     ApplicationStatus,
     InterviewPlanStatus,
@@ -12,6 +13,7 @@ from app.domain.candidates import (
     transition_application,
 )
 from app.domain.evaluations import EvaluationRun, EvaluationRunStatus
+from app.domain.organizations import MembershipRole
 from app.evaluations import (
     EvaluationInput,
     EvaluationOutput,
@@ -40,6 +42,7 @@ class EvaluationService:
         applications: ApplicationRepository,
         audit: AuditRepository,
         provider: EvaluationProvider,
+        second_pass_enabled: bool = False,
     ) -> None:
         self._runs = runs
         self._sessions = sessions
@@ -49,6 +52,7 @@ class EvaluationService:
         self._applications = applications
         self._audit = audit
         self._provider = provider
+        self._second_pass_enabled = second_pass_enabled
 
     async def evaluate_completed(self, interview_session_id: UUID) -> EvaluationRun:
         existing = await self._runs.get_latest_for_session(interview_session_id)
@@ -86,6 +90,7 @@ class EvaluationService:
             {
                 "id": competency.id,
                 "name": competency.name,
+                "weight": competency.weight,
                 "expected_evidence": competency.expected_evidence,
                 "anchors": competency.anchors,
                 "question_ids": question_ids_by_competency.get(competency.id, []),
@@ -127,6 +132,27 @@ class EvaluationService:
             except (RuntimeError, ValidationError, ValueError) as error:
                 error_code = type(error).__name__
 
+        secondary_raw_output: dict[str, object] | None = None
+        secondary_output: EvaluationOutput | None = None
+        secondary_validation_json: dict[str, object] | None = None
+        secondary_error_code: str | None = None
+        raw_review_reasons = (
+            validation_json.get("review_reasons") if validation_json is not None else None
+        )
+        review_reasons = raw_review_reasons if isinstance(raw_review_reasons, list) else []
+        needs_second_pass = any(
+            str(reason).startswith("high_score_low_confidence:")
+            for reason in review_reasons
+        )
+        if self._second_pass_enabled and needs_second_pass:
+            try:
+                secondary_raw_output = await self._provider.generate(evaluation_input)
+                secondary_output = EvaluationOutput.model_validate(secondary_raw_output)
+                secondary_validation = validate_evaluation(secondary_output, evaluation_input)
+                secondary_validation_json = secondary_validation.model_dump(mode="json")
+            except (RuntimeError, ValidationError, ValueError) as error:
+                secondary_error_code = type(error).__name__
+
         status = (
             EvaluationRunStatus.READY
             if output is not None
@@ -144,12 +170,25 @@ class EvaluationService:
             attempts=attempts,
             provider=self._provider.name,
             model=self._provider.model,
-            model_config={"temperature": 0},
+            model_config={
+                "temperature": 0,
+                "second_pass_enabled": self._second_pass_enabled,
+            },
             raw_output=(
                 cast(dict[str, object], jsonable_encoder(raw_output)) if raw_output else None
             ),
             validated_output=output.model_dump(mode="json") if output else None,
             validation=validation_json,
+            secondary_raw_output=(
+                cast(dict[str, object], jsonable_encoder(secondary_raw_output))
+                if secondary_raw_output
+                else None
+            ),
+            secondary_validated_output=(
+                secondary_output.model_dump(mode="json") if secondary_output else None
+            ),
+            secondary_validation=secondary_validation_json,
+            secondary_error_code=secondary_error_code,
             error_code=error_code if output is None else None,
         )
         if application.status is ApplicationStatus.INTERVIEW_COMPLETED:
@@ -162,4 +201,30 @@ class EvaluationService:
             target_type="evaluation_run",
             target_id=run.id,
         )
+        return run
+
+
+class EvaluationReviewService:
+    def __init__(
+        self,
+        runs: EvaluationRunRepository,
+        applications: ApplicationRepository,
+        actor: ActorContext,
+    ) -> None:
+        self._runs = runs
+        self._applications = applications
+        self._actor = actor
+
+    async def get_latest(self, application_id: UUID) -> EvaluationRun:
+        self._actor.require_role(
+            MembershipRole.OWNER,
+            MembershipRole.RECRUITER,
+            MembershipRole.REVIEWER,
+        )
+        application = await self._applications.get(application_id)
+        if application is None:
+            raise HTTPException(status_code=404, detail="Application not found")
+        run = await self._runs.get_latest_for_application(application.id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Evaluation not found")
         return run

@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     rubric_suggestion_provider: str = "fake"
     interview_plan_provider: str = "fake"
     evaluation_provider: str = "fake"
+    evaluation_second_pass_enabled: bool = False
     interview_session_provider: str = "fake"
     interview_notice_version: str = "interview-notice.v1"
     interview_resume_token_ttl_hours: int = 24

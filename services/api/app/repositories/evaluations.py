@@ -27,6 +27,10 @@ class EvaluationRunRepository:
         raw_output: dict[str, object] | None,
         validated_output: dict[str, object] | None,
         validation: dict[str, object] | None,
+        secondary_raw_output: dict[str, object] | None,
+        secondary_validated_output: dict[str, object] | None,
+        secondary_validation: dict[str, object] | None,
+        secondary_error_code: str | None,
         error_code: str | None,
     ) -> EvaluationRun:
         await self._session.scalar(
@@ -58,6 +62,10 @@ class EvaluationRunRepository:
             raw_output_json=raw_output,
             validated_output_json=validated_output,
             validation_json=validation,
+            secondary_raw_output_json=secondary_raw_output,
+            secondary_validated_output_json=secondary_validated_output,
+            secondary_validation_json=secondary_validation,
+            secondary_error_code=secondary_error_code,
             error_code=error_code,
         )
         self._session.add(run)
@@ -81,6 +89,18 @@ class EvaluationRunRepository:
                 EvaluationRun.interview_session_id == interview_session_id,
             )
             .order_by(EvaluationRun.version.desc())
+            .limit(1)
+        )
+        return result.one_or_none()
+
+    async def get_latest_for_application(self, application_id: UUID) -> EvaluationRun | None:
+        result = await self._session.scalars(
+            select(EvaluationRun)
+            .where(
+                EvaluationRun.organization_id == self._organization_id,
+                EvaluationRun.application_id == application_id,
+            )
+            .order_by(EvaluationRun.created_at.desc(), EvaluationRun.version.desc())
             .limit(1)
         )
         return result.one_or_none()

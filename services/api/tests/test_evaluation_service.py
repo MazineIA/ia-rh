@@ -22,6 +22,7 @@ def _context() -> dict[str, Any]:
     competency = SimpleNamespace(
         id=uuid4(),
         name="Resolução de problemas",
+        weight=100,
         expected_evidence=["Contexto", "Ação", "Resultado"],
         anchors={"1": "Ausente", "3": "Suficiente", "5": "Forte"},
     )
@@ -77,7 +78,9 @@ def _context() -> dict[str, Any]:
     }
 
 
-def _service(context: dict[str, Any], provider: Any) -> tuple[EvaluationService, Any]:
+def _service(
+    context: dict[str, Any], provider: Any, *, second_pass_enabled: bool = False
+) -> tuple[EvaluationService, Any]:
     runs = SimpleNamespace(
         get_latest_for_session=AsyncMock(return_value=None),
         add=AsyncMock(
@@ -99,6 +102,7 @@ def _service(context: dict[str, Any], provider: Any) -> tuple[EvaluationService,
         ),
         audit=cast(Any, SimpleNamespace(record=AsyncMock())),
         provider=provider,
+        second_pass_enabled=second_pass_enabled,
     )
     return service, runs
 
@@ -115,6 +119,7 @@ async def test_completed_interview_creates_ready_immutable_run() -> None:
     values = runs.add.await_args.kwargs
     assert values["attempts"] == 1
     assert values["validated_output"] is not None
+    assert values["validation"]["weighted_score"] == 3.0
     assert values["error_code"] is None
 
 
@@ -162,3 +167,35 @@ async def test_in_progress_interview_cannot_be_evaluated() -> None:
         await service.evaluate_completed(context["session"].id)
 
     runs.add.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_high_score_low_confidence_triggers_preserved_second_pass() -> None:
+    class SecondaryProvider:
+        name = "synthetic-secondary"
+        model = "synthetic-secondary-1"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def generate(self, data: Any) -> dict[str, object]:
+            self.calls += 1
+            raw = await FakeEvaluationProvider().generate(data)
+            competencies = raw["competencies"]
+            assert isinstance(competencies, list) and isinstance(competencies[0], dict)
+            competencies[0]["score"] = 4
+            competencies[0]["confidence"] = 0.4 if self.calls == 1 else 0.9
+            return raw
+
+    context = _context()
+    provider = SecondaryProvider()
+    service, runs = _service(context, provider, second_pass_enabled=True)
+
+    run = await service.evaluate_completed(context["session"].id)
+
+    assert provider.calls == 2
+    assert run.status is EvaluationRunStatus.MANUAL_REVIEW
+    values = runs.add.await_args.kwargs
+    assert values["validated_output"]["competencies"][0]["confidence"] == 0.4
+    assert values["secondary_validated_output"]["competencies"][0]["confidence"] == 0.9
+    assert values["secondary_error_code"] is None

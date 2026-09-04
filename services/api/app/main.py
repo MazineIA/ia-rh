@@ -26,6 +26,7 @@ from app.domain.candidates import (
     ProfileExtractionJob,
     ProfileExtractionJobStatus,
 )
+from app.domain.evaluations import EvaluationRun, EvaluationRunStatus
 from app.domain.organizations import MembershipRole
 from app.domain.vacancies import (
     RubricStatus,
@@ -33,13 +34,14 @@ from app.domain.vacancies import (
     RubricSuggestionStatus,
     VacancyStatus,
 )
+from app.evaluations import EvaluationOutput, EvaluationValidation
 from app.interview_plans import build_interview_plan_provider
 from app.interview_sessions import build_interview_session_provider
 from app.profiles import CandidateProfileData
 from app.repositories.audit import AuditRepository
 from app.repositories.candidates import ApplicationRepository, CandidateRepository
 from app.repositories.documents import CandidateDocumentRepository
-from app.repositories.evaluations import EvaluationJobRepository
+from app.repositories.evaluations import EvaluationJobRepository, EvaluationRunRepository
 from app.repositories.interview_plans import InterviewPlanRepository
 from app.repositories.invitations import InvitationRepository
 from app.repositories.profile_jobs import ProfileExtractionJobRepository
@@ -49,6 +51,7 @@ from app.repositories.vacancies import RubricRepository, VacancyRepository
 from app.rubric_suggestions import build_rubric_suggestion_provider
 from app.services.candidates import CandidateApplicationService
 from app.services.documents import CandidateDocumentService
+from app.services.evaluations import EvaluationReviewService
 from app.services.interview_plans import InterviewPlanService
 from app.services.interview_sessions import PublicInterviewSessionService
 from app.services.invitations import InvitationService, PublicInvitationService
@@ -72,6 +75,25 @@ class CurrentActorResponse(BaseModel):
     user_id: UUID
     organization_id: UUID
     role: MembershipRole
+
+
+class EvaluationScorecardResponse(BaseModel):
+    id: UUID
+    application_id: UUID
+    interview_session_id: UUID
+    version: int
+    status: EvaluationRunStatus
+    attempts: int
+    schema_version: str
+    prompt_version: str
+    provider: str
+    model: str
+    scorecard: EvaluationOutput | None
+    validation: EvaluationValidation | None
+    secondary_scorecard: EvaluationOutput | None
+    secondary_validation: EvaluationValidation | None
+    secondary_error_code: str | None
+    error_code: str | None
 
 
 class VacancyCreate(BaseModel):
@@ -442,6 +464,17 @@ def invitation_service(session: AsyncSession, actor: ActorContext) -> Invitation
     )
 
 
+def evaluation_review_service(
+    session: AsyncSession, actor: ActorContext
+) -> EvaluationReviewService:
+    organization_id = actor.organization_id
+    return EvaluationReviewService(
+        EvaluationRunRepository(session, organization_id),
+        ApplicationRepository(session, organization_id),
+        actor,
+    )
+
+
 def candidate_document_service(
     session: AsyncSession, actor: ActorContext, settings: Settings
 ) -> CandidateDocumentService:
@@ -669,6 +702,57 @@ async def create_application(
         rubric_version_id=application.rubric_version_id,
         status=application.status,
     )
+
+
+def _evaluation_scorecard_response(run: EvaluationRun) -> EvaluationScorecardResponse:
+    return EvaluationScorecardResponse(
+        id=run.id,
+        application_id=run.application_id,
+        interview_session_id=run.interview_session_id,
+        version=run.version,
+        status=run.status,
+        attempts=run.attempts,
+        schema_version=run.schema_version,
+        prompt_version=run.prompt_version,
+        provider=run.provider,
+        model=run.model,
+        scorecard=(
+            EvaluationOutput.model_validate(run.validated_output_json)
+            if run.validated_output_json is not None
+            else None
+        ),
+        validation=(
+            EvaluationValidation.model_validate(run.validation_json)
+            if run.validation_json is not None
+            else None
+        ),
+        secondary_scorecard=(
+            EvaluationOutput.model_validate(run.secondary_validated_output_json)
+            if run.secondary_validated_output_json is not None
+            else None
+        ),
+        secondary_validation=(
+            EvaluationValidation.model_validate(run.secondary_validation_json)
+            if run.secondary_validation_json is not None
+            else None
+        ),
+        secondary_error_code=run.secondary_error_code,
+        error_code=run.error_code,
+    )
+
+
+@app.get(
+    "/v1/applications/{application_id}/evaluation",
+    response_model=EvaluationScorecardResponse,
+    tags=["evaluations"],
+)
+async def get_application_evaluation(
+    application_id: UUID,
+    actor: Annotated[ActorContext, Depends(current_actor)],
+    session: Annotated[AsyncSession, Depends(tenant_session)],
+) -> EvaluationScorecardResponse:
+    run = await evaluation_review_service(session, actor).get_latest(application_id)
+    return _evaluation_scorecard_response(run)
 
 
 @app.post(

@@ -31,6 +31,7 @@ def _fixture() -> tuple[EvaluationInput, dict[str, object]]:
                     "id": competency_id,
                     "question_ids": ["required-1"],
                     "name": "Resolução de problemas",
+                    "weight": 100,
                 }
             ],
             "turns": [

@@ -1,6 +1,6 @@
 # Fase 5 — Avaliação baseada em evidências
 
-**Status:** em andamento
+**Status:** concluída
 **Início:** 2026-09-04
 
 ## Objetivo
@@ -17,8 +17,10 @@ válidas e encaminhado para revisão humana.
   manual — concluída;
 - 5C: orquestração da avaliação, retry único para saída inválida e conclusão idempotente
   — concluída;
-- 5D: API privada de scorecard, evidências navegáveis, lacunas e contradições;
-- 5E: golden set, métricas e relatório de regressão.
+- 5D: API privada de scorecard, evidências navegáveis, lacunas e contradições — concluída;
+- 5E: golden set, métricas e relatório de regressão — concluída;
+- 5F: segunda avaliação configurável para casos elegíveis e fechamento de readiness —
+  concluída.
 
 ## Invariantes
 

@@ -87,6 +87,16 @@ class EvaluationRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     raw_output_json: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     validated_output_json: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     validation_json: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
+    secondary_raw_output_json: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    secondary_validated_output_json: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    secondary_validation_json: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB, nullable=True
+    )
+    secondary_error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 

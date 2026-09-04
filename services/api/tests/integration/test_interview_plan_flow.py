@@ -320,6 +320,10 @@ async def test_plan_generation_is_versioned_retried_and_tenant_isolated(
             expired_resume = await client.post(
                 "/v1/public/interviews/resume", json={"resume_token": expiring_token}
             )
+            evaluation_before_completion = await client.get(
+                f"/v1/applications/{application_id}/evaluation",
+                headers=headers,
+            )
             completed = await client.post(
                 "/v1/public/interviews/complete",
                 json={"resume_token": resumed.json()["resume_token"]},
@@ -330,6 +334,18 @@ async def test_plan_generation_is_versioned_retried_and_tenant_isolated(
             )
             evaluation_processed = await process_next_evaluation_job(
                 Settings(environment="test", database_url=migrated_database)
+            )
+            scorecard = await client.get(
+                f"/v1/applications/{application_id}/evaluation",
+                headers=headers,
+            )
+            reviewer_scorecard = await client.get(
+                f"/v1/applications/{application_id}/evaluation",
+                headers=_headers(organization_id, reviewer),
+            )
+            hidden_scorecard = await client.get(
+                f"/v1/applications/{application_id}/evaluation",
+                headers=_headers(other_organization_id, outsider),
             )
             resume_completed = await client.post(
                 "/v1/public/interviews/resume",
@@ -415,10 +431,20 @@ async def test_plan_generation_is_versioned_retried_and_tenant_isolated(
     assert resumed.json()["resume_token"] != resume_token
     assert invalid_resume.status_code == 404
     assert expired_resume.status_code == 410
+    assert evaluation_before_completion.status_code == 404
     assert completed.json()["status"] == "completed"
     assert completed.json()["completed_at"]
     assert repeated_completion.json() == completed.json()
     assert evaluation_processed is True
+    assert scorecard.status_code == 200
+    assert reviewer_scorecard.json() == scorecard.json()
+    assert hidden_scorecard.status_code == 404
+    assert scorecard.json()["status"] == "ready"
+    assert scorecard.json()["scorecard"]["competencies"][0]["score"] == 3
+    assert scorecard.json()["scorecard"]["competencies"][0]["evidence"][0][
+        "quote_snapshot"
+    ] == final_turn.text
+    assert "raw_output" not in scorecard.json()
     assert evaluation_job is not None
     assert evaluation_job.status is EvaluationJobStatus.SUCCEEDED
     assert evaluation_run is not None

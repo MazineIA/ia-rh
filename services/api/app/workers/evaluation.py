@@ -58,6 +58,7 @@ async def process_next_job(settings: Settings) -> bool:
                     ApplicationRepository(session, organization_id),
                     AuditRepository(session, organization_id),
                     build_evaluation_provider(settings),
+                    settings.evaluation_second_pass_enabled,
                 ).evaluate_completed(job.interview_session_id)
                 job.evaluation_run_id = run.id
                 job.status = EvaluationJobStatus.SUCCEEDED

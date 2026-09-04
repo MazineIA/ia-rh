@@ -92,6 +92,7 @@ class EvaluationValidation(BaseModel):
 
     requires_manual_review: bool
     review_reasons: list[str]
+    weighted_score: float | None = Field(default=None, ge=1, le=5)
 
 
 class EvaluationProvider(Protocol):
@@ -257,7 +258,26 @@ def validate_evaluation(
         if result.outcome is EvaluationOutcome.INSUFFICIENT_EVIDENCE:
             review_reasons.append(f"insufficient_evidence:{result.competency_id}")
 
+    weights: dict[UUID, int] = {}
+    for item in data.competencies:
+        raw_weight = item.get("weight")
+        if not isinstance(raw_weight, int):
+            raise ValueError("Evaluation competency weights must be integers")
+        weights[UUID(str(item["id"]))] = raw_weight
+    if sum(weights.values()) != 100:
+        raise ValueError("Evaluation competency weights must total 100")
+    weighted_score = None
+    if not review_reasons and all(result.score is not None for result in output.competencies):
+        weighted_score = round(
+            sum(
+                result.score * weights[result.competency_id] / 100
+                for result in output.competencies
+                if result.score is not None
+            ),
+            2,
+        )
     return EvaluationValidation(
         requires_manual_review=bool(review_reasons),
         review_reasons=list(dict.fromkeys(review_reasons)),
+        weighted_score=weighted_score,
     )
